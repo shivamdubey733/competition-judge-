@@ -200,7 +200,25 @@ export default function AdminDashboardPage() {
             </div>
 
             <div className="space-y-3">
-              {activeCompetitions.map((comp) => (
+              {activeCompetitions.length === 0 ? (
+                <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <Trophy className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-sm">No competitions yet</h3>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Create your first competition to configure criteria, add teams, and assign judges.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setIsModalOpen(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition-colors"
+                  >
+                    Create Competition
+                  </button>
+                </div>
+              ) : activeCompetitions.map((comp) => (
                 <div
                   key={comp.id}
                   className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"

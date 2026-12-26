@@ -23,7 +23,7 @@ export async function POST() {
 
     return NextResponse.json({
       success: true,
-      message: 'Firestore database successfully seeded with competitions, teams, judges, and scores!',
+      message: 'Database initialized cleanly with the admin account (no test data).',
     });
   } catch (error: any) {
     console.error('Seed API error:', error);

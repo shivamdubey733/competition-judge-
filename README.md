@@ -103,20 +103,24 @@ npm run dev
 ```
 Open [http://localhost:3000](http://localhost:3000).
 
-To seed initial sample data into an empty Firestore database, send a `POST` request to `http://localhost:3000/api/seed` (once any user exists, `/api/seed` is locked to authenticated admins only).
+To initialize a fresh Firestore database with only the initial admin account (zero test competitions, judges, teams, or scores), send a `POST` request to `/api/seed` (once any user exists, `/api/seed` is locked to authenticated admins only).
+
+Optional env vars for initial admin creation:
+```env
+INITIAL_ADMIN_USERNAME=admin
+INITIAL_ADMIN_EMAIL=admin@competitionjudge.com
+INITIAL_ADMIN_PASSWORD=your-strong-password
+```
 
 ---
 
-## Default Demo Credentials (after seeding)
+## Initial Admin Login
 
-| Role | Username | Password | Route |
+| Role | Default Username | Default Password | Route |
 |---|---|---|---|
 | **Admin** | `admin` | `admin123` | `/admin` |
-| **Judge 1** | `judge_sarah` | `judge123` | `/judge` |
-| **Judge 2** | `judge_michael` | `judge123` | `/judge` |
-| **Judge 3** | `judge_priya` | `judge123` | `/judge` |
 
-> **Important:** Change the default admin password immediately before deploying for a real competition or client.
+> **Important:** Change the default admin password (or set `INITIAL_ADMIN_PASSWORD` before initializing) before handing the app over to a client. All judges, competitions, teams, and criteria are created directly from the Admin Dashboard.
 
 ---
 

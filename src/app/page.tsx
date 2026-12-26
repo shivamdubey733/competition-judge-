@@ -146,6 +146,22 @@ export default function HomePage() {
           </Link>
         </div>
 
+        {competitions.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center shadow-xs">
+            <Trophy className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+            <h3 className="font-bold text-slate-800 text-base">No Competitions Published Yet</h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto mt-1 mb-4">
+              Organizers can sign in to the Admin Dashboard to create competitions, register teams, assign judges, and publish official results.
+            </p>
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition-colors"
+            >
+              Sign In as Organizer
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {competitions.map((comp) => (
             <div
@@ -208,6 +224,7 @@ export default function HomePage() {
             </div>
           ))}
         </div>
+        )}
       </section>
     </div>
   );
