@@ -1,6 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, logActivity } from '@/lib/db';
+import {
+  COLLECTIONS,
+  deleteWhere,
+  getDb,
+  JudgingCriterionDoc,
+  logActivity,
+  nextId,
+} from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: Request,
@@ -8,15 +17,18 @@ export async function GET(
 ) {
   try {
     const competitionId = parseInt(params.id, 10);
-    const db = getDatabase();
+    const db = getDb();
 
-    const criteria = db.prepare(`
-      SELECT * FROM judging_criteria 
-      WHERE competition_id = ? 
-      ORDER BY order_index ASC, id ASC
-    `).all(competitionId);
+    const snap = await db
+      .collection(COLLECTIONS.JUDGING_CRITERIA)
+      .where('competition_id', '==', competitionId)
+      .get();
 
-    const totalMaxMarks = criteria.reduce((sum: number, c: any) => sum + Number(c.max_marks), 0);
+    const criteria = snap.docs
+      .map((d) => d.data() as JudgingCriterionDoc)
+      .sort((a, b) => a.order_index - b.order_index || a.id - b.id);
+
+    const totalMaxMarks = criteria.reduce((sum, c) => sum + Number(c.max_marks), 0);
 
     return NextResponse.json({ criteria, totalMaxMarks });
   } catch (error: any) {
@@ -45,22 +57,23 @@ export async function POST(
       );
     }
 
-    const db = getDatabase();
+    const db = getDb();
+    const critId = await nextId(COLLECTIONS.JUDGING_CRITERIA);
     const now = new Date().toISOString();
 
-    const result = db.prepare(`
-      INSERT INTO judging_criteria (competition_id, name, description, max_marks, order_index, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(
-      competitionId,
-      String(name).trim(),
-      description ? String(description).trim() : '',
-      Number(max_marks),
-      Number(order_index) || 0,
-      now
-    );
+    const doc: JudgingCriterionDoc = {
+      id: critId,
+      competition_id: competitionId,
+      name: String(name).trim(),
+      description: description ? String(description).trim() : '',
+      max_marks: Number(max_marks),
+      order_index: Number(order_index) || 0,
+      created_at: now,
+    };
 
-    logActivity(
+    await db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(critId)).set(doc);
+
+    await logActivity(
       user.id,
       user.full_name,
       'CRITERION_ADDED',
@@ -70,7 +83,7 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      criterionId: Number(result.lastInsertRowid),
+      criterionId: critId,
       message: 'Criterion added successfully',
     });
   } catch (error: any) {
@@ -93,25 +106,27 @@ export async function PUT(
     const { criterion_id, name, description, max_marks, order_index } = body;
 
     if (!criterion_id || !name || max_marks === undefined || Number(max_marks) <= 0) {
-      return NextResponse.json({ error: 'Valid criterion ID, name, and maximum marks are required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Valid criterion ID, name, and maximum marks are required' },
+        { status: 400 }
+      );
     }
 
-    const db = getDatabase();
+    const db = getDb();
+    const ref = db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(criterion_id));
+    const snap = await ref.get();
+    if (!snap.exists || (snap.data() as JudgingCriterionDoc).competition_id !== competitionId) {
+      return NextResponse.json({ error: 'Criterion not found' }, { status: 404 });
+    }
 
-    db.prepare(`
-      UPDATE judging_criteria
-      SET name = ?, description = ?, max_marks = ?, order_index = ?
-      WHERE id = ? AND competition_id = ?
-    `).run(
-      String(name).trim(),
-      description ? String(description).trim() : '',
-      Number(max_marks),
-      Number(order_index) || 0,
-      criterion_id,
-      competitionId
-    );
+    await ref.update({
+      name: String(name).trim(),
+      description: description ? String(description).trim() : '',
+      max_marks: Number(max_marks),
+      order_index: Number(order_index) || 0,
+    });
 
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       'CRITERION_UPDATED',
@@ -137,18 +152,26 @@ export async function DELETE(
 
     const competitionId = parseInt(params.id, 10);
     const { searchParams } = new URL(request.url);
-    const criterionId = searchParams.get('criterion_id');
+    const criterionIdStr = searchParams.get('criterion_id');
 
-    if (!criterionId) {
+    if (!criterionIdStr) {
       return NextResponse.json({ error: 'Criterion ID is required' }, { status: 400 });
     }
 
-    const db = getDatabase();
-    const crit = db.prepare('SELECT name FROM judging_criteria WHERE id = ? AND competition_id = ?').get(criterionId, competitionId) as { name: string } | undefined;
+    const criterionId = parseInt(criterionIdStr, 10);
+    const db = getDb();
+    const ref = db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(criterionId));
+    const snap = await ref.get();
+    const crit = snap.exists ? (snap.data() as JudgingCriterionDoc) : null;
 
-    db.prepare('DELETE FROM judging_criteria WHERE id = ? AND competition_id = ?').run(criterionId, competitionId);
+    if (crit && crit.competition_id === competitionId) {
+      await Promise.all([
+        deleteWhere(COLLECTIONS.EVALUATION_SCORES, 'criterion_id', criterionId),
+        ref.delete(),
+      ]);
+    }
 
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       'CRITERION_DELETED',

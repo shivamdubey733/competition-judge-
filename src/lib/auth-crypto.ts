@@ -17,23 +17,23 @@ export function hashPassword(password: string): string {
  * Verifies a plaintext password against a stored PBKDF2 hash.
  */
 export function verifyPassword(password: string, storedHash: string): boolean {
-  if (!storedHash || !storedHash.includes(':')) {
-    // Legacy / simple fallback for testing if needed
-    return password === storedHash;
+  if (!password || !storedHash || !storedHash.includes(':')) {
+    return false;
   }
   const parts = storedHash.split(':');
   if (parts.length !== 3) return false;
 
   const [salt, iterStr, originalHash] = parts;
   const iterations = parseInt(iterStr, 10);
-  if (isNaN(iterations)) return false;
+  if (isNaN(iterations) || iterations < 1000) return false;
 
   const verifyHash = crypto
     .pbkdf2Sync(password, salt, iterations, 64, 'sha512')
     .toString('hex');
 
-  return crypto.timingSafeEqual(
-    Buffer.from(verifyHash, 'hex'),
-    Buffer.from(originalHash, 'hex')
-  );
+  const a = Buffer.from(verifyHash, 'hex');
+  const b = Buffer.from(originalHash, 'hex');
+  if (a.length !== b.length) return false;
+
+  return crypto.timingSafeEqual(a, b);
 }

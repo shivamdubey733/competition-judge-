@@ -28,6 +28,14 @@ yarn-error.log*
 # local env files
 .env*.local
 
+# firebase secrets
+firebase-service-account.json
+*-firebase-adminsdk-*.json
+
+# local sqlite databases
+/data/*.db
+/data/*.db-*
+
 # vercel
 .vercel
 

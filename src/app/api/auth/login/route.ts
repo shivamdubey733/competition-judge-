@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, logActivity } from '@/lib/db';
+import { COLLECTIONS, getDb, JudgeDoc, logActivity, UserDoc } from '@/lib/db';
 import { verifyPassword } from '@/lib/auth-crypto';
 import { setSessionCookie } from '@/lib/session';
 
@@ -16,32 +16,32 @@ export async function POST(request: Request) {
       );
     }
 
-    const db = getDatabase();
+    const db = getDb();
     const cleanIdent = String(identifier).trim().toLowerCase();
 
-    // Query user by username or email
-    const user = db
-      .prepare(`
-        SELECT id, username, email, password_hash, full_name, role, is_active 
-        FROM users 
-        WHERE LOWER(username) = ? OR LOWER(email) = ?
-      `)
-      .get(cleanIdent, cleanIdent) as {
-        id: number;
-        username: string;
-        email: string;
-        password_hash: string;
-        full_name: string;
-        role: 'admin' | 'judge';
-        is_active: number;
-      } | undefined;
+    // Look up user by username or email
+    let snap = await db
+      .collection(COLLECTIONS.USERS)
+      .where('username', '==', cleanIdent)
+      .limit(1)
+      .get();
 
-    if (!user) {
+    if (snap.empty) {
+      snap = await db
+        .collection(COLLECTIONS.USERS)
+        .where('email', '==', cleanIdent)
+        .limit(1)
+        .get();
+    }
+
+    if (snap.empty) {
       return NextResponse.json(
         { error: 'Invalid username/email or password' },
         { status: 401 }
       );
     }
+
+    const user = snap.docs[0].data() as UserDoc;
 
     if (!user.is_active) {
       return NextResponse.json(
@@ -63,13 +63,16 @@ export async function POST(request: Request) {
     let bio: string | null = null;
 
     if (user.role === 'judge') {
-      const judgeRow = db
-        .prepare('SELECT id, organization, bio FROM judges WHERE user_id = ?')
-        .get(user.id) as { id: number; organization: string; bio: string } | undefined;
-      if (judgeRow) {
+      const judgeSnap = await db
+        .collection(COLLECTIONS.JUDGES)
+        .where('user_id', '==', user.id)
+        .limit(1)
+        .get();
+      if (!judgeSnap.empty) {
+        const judgeRow = judgeSnap.docs[0].data() as JudgeDoc;
         judgeId = judgeRow.id;
-        organization = judgeRow.organization;
-        bio = judgeRow.bio;
+        organization = judgeRow.organization || null;
+        bio = judgeRow.bio || null;
       }
     }
 
@@ -87,7 +90,7 @@ export async function POST(request: Request) {
 
     setSessionCookie(authUser);
 
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       'USER_LOGIN',

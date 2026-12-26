@@ -1,4 +1,15 @@
-import { getDatabase } from './db';
+import {
+  COLLECTIONS,
+  CompetitionDoc,
+  CompetitionJudgeDoc,
+  EvaluationDoc,
+  EvaluationScoreDoc,
+  getDb,
+  JudgeDoc,
+  JudgingCriterionDoc,
+  TeamDoc,
+  UserDoc,
+} from './db';
 
 export interface CriterionBreakdown {
   id: number;
@@ -51,91 +62,89 @@ export interface CompetitionResultsSummary {
   results: TeamResult[];
 }
 
-export function calculateCompetitionResults(competitionId: number): CompetitionResultsSummary {
-  const db = getDatabase();
+export async function calculateCompetitionResults(
+  competitionId: number
+): Promise<CompetitionResultsSummary> {
+  const db = getDb();
 
-  // 1. Get competition info
-  const comp = db.prepare(`
-    SELECT id, name, status, is_finalized, is_results_published 
-    FROM competitions WHERE id = ?
-  `).get(competitionId) as {
-    id: number;
-    name: string;
-    status: string;
-    is_finalized: number;
-    is_results_published: number;
-  } | undefined;
+  // Fetch core competition docs in parallel
+  const [compSnap, criteriaSnap, cjSnap, teamsSnap, evalsSnap, judgesSnap, usersSnap] =
+    await Promise.all([
+      db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
+      db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.COMPETITION_JUDGES).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.EVALUATIONS).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.JUDGES).get(),
+      db.collection(COLLECTIONS.USERS).get(),
+    ]);
 
-  if (!comp) {
+  if (!compSnap.exists) {
     throw new Error('Competition not found');
   }
 
-  // 2. Get criteria
-  const criteria = db.prepare(`
-    SELECT id, name, max_marks 
-    FROM judging_criteria 
-    WHERE competition_id = ? 
-    ORDER BY order_index ASC, id ASC
-  `).all(competitionId) as Array<{ id: number; name: string; max_marks: number }>;
+  const comp = compSnap.data() as CompetitionDoc;
+
+  const criteria = criteriaSnap.docs
+    .map((d) => d.data() as JudgingCriterionDoc)
+    .sort((a, b) => a.order_index - b.order_index || a.id - b.id);
 
   const maxPossiblePerJudge = criteria.reduce((sum, c) => sum + Number(c.max_marks), 0);
 
-  // 3. Get assigned judges
-  const assignedJudges = db.prepare(`
-    SELECT j.id as judge_id, u.full_name as judge_name, j.organization
-    FROM competition_judges cj
-    JOIN judges j ON cj.judge_id = j.id
-    JOIN users u ON j.user_id = u.id
-    WHERE cj.competition_id = ?
-    ORDER BY j.id ASC
-  `).all(competitionId) as Array<{ judge_id: number; judge_name: string; organization: string }>;
-
-  // 4. Get participating teams
-  const teams = db.prepare(`
-    SELECT id, name, reg_number, description 
-    FROM teams 
-    WHERE competition_id = ? 
-    ORDER BY id ASC
-  `).all(competitionId) as Array<{ id: number; name: string; reg_number: string; description: string }>;
-
-  // 5. Get all evaluations for this competition
-  const evaluations = db.prepare(`
-    SELECT id, team_id, judge_id, status, feedback, total_score, submitted_at
-    FROM evaluations
-    WHERE competition_id = ?
-  `).all(competitionId) as Array<{
-    id: number;
-    team_id: number;
-    judge_id: number;
-    status: 'draft' | 'submitted';
-    feedback: string;
-    total_score: number;
-    submitted_at: string | null;
-  }>;
-
-  // 6. Get all evaluation score items
-  const evalIds = evaluations.map((e) => e.id);
-  let allScores: Array<{ evaluation_id: number; criterion_id: number; score: number }> = [];
-  if (evalIds.length > 0) {
-    const placeholders = evalIds.map(() => '?').join(',');
-    allScores = db.prepare(`
-      SELECT evaluation_id, criterion_id, score 
-      FROM evaluation_scores 
-      WHERE evaluation_id IN (${placeholders})
-    `).all(...evalIds) as Array<{ evaluation_id: number; criterion_id: number; score: number }>;
+  const judgeById = new Map<number, JudgeDoc>();
+  for (const d of judgesSnap.docs) {
+    const j = d.data() as JudgeDoc;
+    judgeById.set(j.id, j);
   }
 
-  // Map scores by evaluation id
+  const userById = new Map<number, UserDoc>();
+  for (const d of usersSnap.docs) {
+    const u = d.data() as UserDoc;
+    userById.set(u.id, u);
+  }
+
+  const assignedJudges = cjSnap.docs
+    .map((d) => d.data() as CompetitionJudgeDoc)
+    .map((cj) => {
+      const judge = judgeById.get(cj.judge_id);
+      const user = judge ? userById.get(judge.user_id) : undefined;
+      if (!judge || !user) return null;
+      return {
+        judge_id: judge.id,
+        judge_name: user.full_name,
+        organization: judge.organization || 'Independent Evaluator',
+      };
+    })
+    .filter((j): j is { judge_id: number; judge_name: string; organization: string } => j !== null)
+    .sort((a, b) => a.judge_id - b.judge_id);
+
+  const teams = teamsSnap.docs
+    .map((d) => d.data() as TeamDoc)
+    .sort((a, b) => a.id - b.id);
+
+  const evaluations = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
+  const evalIdSet = new Set(evaluations.map((e) => e.id));
+
+  // Fetch evaluation scores (chunked for Firestore 'in' query limit of 30)
   const scoresByEval: Record<number, Record<number, number>> = {};
-  for (const s of allScores) {
-    if (!scoresByEval[s.evaluation_id]) {
-      scoresByEval[s.evaluation_id] = {};
+  const evalIds = Array.from(evalIdSet);
+  for (let i = 0; i < evalIds.length; i += 30) {
+    const chunk = evalIds.slice(i, i + 30);
+    const scSnap = await db
+      .collection(COLLECTIONS.EVALUATION_SCORES)
+      .where('evaluation_id', 'in', chunk)
+      .get();
+    for (const d of scSnap.docs) {
+      const s = d.data() as EvaluationScoreDoc;
+      if (!scoresByEval[s.evaluation_id]) {
+        scoresByEval[s.evaluation_id] = {};
+      }
+      scoresByEval[s.evaluation_id][s.criterion_id] = Number(s.score);
     }
-    scoresByEval[s.evaluation_id][s.criterion_id] = Number(s.score);
   }
 
-  // Map evaluations by `team_id:judge_id`
-  const evalMap: Record<string, (typeof evaluations)[0]> = {};
+  // Map evaluations by `${team_id}:${judge_id}`
+  const evalMap: Record<string, EvaluationDoc> = {};
   for (const e of evaluations) {
     evalMap[`${e.team_id}:${e.judge_id}`] = e;
   }
@@ -144,7 +153,6 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
   const totalRequiredEvaluations = teams.length * totalJudgesCount;
   let totalSubmittedEvaluations = 0;
 
-  // Process each team
   const rawResults: Array<{
     team_id: number;
     team_name: string;
@@ -173,7 +181,7 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
         judgeScores.push({
           judge_id: judge.judge_id,
           judge_name: judge.judge_name,
-          organization: judge.organization || 'Independent Evaluator',
+          organization: judge.organization,
           status: 'submitted',
           total_score: Number(evaluation.total_score),
           feedback: evaluation.feedback || '',
@@ -184,7 +192,7 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
         judgeScores.push({
           judge_id: judge.judge_id,
           judge_name: judge.judge_name,
-          organization: judge.organization || 'Independent Evaluator',
+          organization: judge.organization,
           status: 'draft',
           total_score: Number(evaluation.total_score),
           feedback: evaluation.feedback || '',
@@ -195,7 +203,7 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
         judgeScores.push({
           judge_id: judge.judge_id,
           judge_name: judge.judge_name,
-          organization: judge.organization || 'Independent Evaluator',
+          organization: judge.organization,
           status: 'pending',
           total_score: 0,
           feedback: '',
@@ -205,8 +213,12 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
       }
     }
 
-    const averageScore = submittedJudgesForTeam > 0 ? Number((teamTotalScore / submittedJudgesForTeam).toFixed(2)) : 0;
-    const isFullyEvaluated = totalJudgesCount > 0 && submittedJudgesForTeam === totalJudgesCount;
+    const averageScore =
+      submittedJudgesForTeam > 0
+        ? Number((teamTotalScore / submittedJudgesForTeam).toFixed(2))
+        : 0;
+    const isFullyEvaluated =
+      totalJudgesCount > 0 && submittedJudgesForTeam === totalJudgesCount;
 
     rawResults.push({
       team_id: team.id,
@@ -222,19 +234,12 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
     });
   }
 
-  // Sort teams from highest final score to lowest
   rawResults.sort((a, b) => {
-    if (b.final_score !== a.final_score) {
-      return b.final_score - a.final_score;
-    }
-    // Secondary tie-breaker by average or name
-    if (b.average_score !== a.average_score) {
-      return b.average_score - a.average_score;
-    }
+    if (b.final_score !== a.final_score) return b.final_score - a.final_score;
+    if (b.average_score !== a.average_score) return b.average_score - a.average_score;
     return a.team_name.localeCompare(b.team_name);
   });
 
-  // Assign standard competition ranks (handles ties with equal ranks)
   const rankedResults: TeamResult[] = [];
   let currentRank = 1;
 
@@ -245,7 +250,6 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
     if (i > 0) {
       const prev = rawResults[i - 1];
       if (prev.final_score === current.final_score && current.final_score > 0) {
-        // Equal rank to previous
         currentRank = rankedResults[i - 1].rank;
         isTied = true;
         rankedResults[i - 1].is_tied = true;
@@ -256,8 +260,11 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
       currentRank = 1;
     }
 
-    // Check if next is also tied
-    if (i < rawResults.length - 1 && rawResults[i + 1].final_score === current.final_score && current.final_score > 0) {
+    if (
+      i < rawResults.length - 1 &&
+      rawResults[i + 1].final_score === current.final_score &&
+      current.final_score > 0
+    ) {
       isTied = true;
     }
 
@@ -268,9 +275,13 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
     });
   }
 
-  const isProvisional = totalRequiredEvaluations > 0 && totalSubmittedEvaluations < totalRequiredEvaluations;
+  const isProvisional =
+    totalRequiredEvaluations > 0 && totalSubmittedEvaluations < totalRequiredEvaluations;
   const pendingCount = totalRequiredEvaluations - totalSubmittedEvaluations;
-  const completionPct = totalRequiredEvaluations > 0 ? Math.round((totalSubmittedEvaluations / totalRequiredEvaluations) * 100) : 0;
+  const completionPct =
+    totalRequiredEvaluations > 0
+      ? Math.round((totalSubmittedEvaluations / totalRequiredEvaluations) * 100)
+      : 0;
 
   return {
     competition_id: comp.id,
@@ -280,7 +291,11 @@ export function calculateCompetitionResults(competitionId: number): CompetitionR
     is_results_published: Boolean(comp.is_results_published),
     total_teams: teams.length,
     total_judges: totalJudgesCount,
-    criteria: criteria.map((c) => ({ id: c.id, name: c.name, max_marks: Number(c.max_marks) })),
+    criteria: criteria.map((c) => ({
+      id: c.id,
+      name: c.name,
+      max_marks: Number(c.max_marks),
+    })),
     max_possible_score_per_judge: maxPossiblePerJudge,
     max_possible_final_score: maxPossiblePerJudge * totalJudgesCount,
     is_provisional: isProvisional,

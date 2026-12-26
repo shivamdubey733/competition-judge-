@@ -1,47 +1,70 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, logActivity } from '@/lib/db';
+import {
+  COLLECTIONS,
+  CompetitionDoc,
+  CompetitionJudgeDoc,
+  EvaluationDoc,
+  getDb,
+  JudgingCriterionDoc,
+  logActivity,
+  nextId,
+  TeamDoc,
+} from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
+
+export const dynamic = 'force-dynamic';
+
+const STATUS_ORDER: Record<string, number> = {
+  Active: 1,
+  Upcoming: 2,
+  Completed: 3,
+};
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const statusFilter = searchParams.get('status');
 
-    const db = getDatabase();
+    const db = getDb();
+    const [compsSnap, teamsSnap, cjSnap, criteriaSnap, evalsSnap] = await Promise.all([
+      statusFilter && ['Upcoming', 'Active', 'Completed'].includes(statusFilter)
+        ? db.collection(COLLECTIONS.COMPETITIONS).where('status', '==', statusFilter).get()
+        : db.collection(COLLECTIONS.COMPETITIONS).get(),
+      db.collection(COLLECTIONS.TEAMS).get(),
+      db.collection(COLLECTIONS.COMPETITION_JUDGES).get(),
+      db.collection(COLLECTIONS.JUDGING_CRITERIA).get(),
+      db.collection(COLLECTIONS.EVALUATIONS).get(),
+    ]);
 
-    let query = `
-      SELECT 
-        c.id, c.name, c.description, c.event_date, c.venue, c.status, 
-        c.max_teams, c.max_judges, c.is_results_published, c.is_finalized,
-        c.created_at, c.updated_at,
-        (SELECT COUNT(*) FROM teams WHERE competition_id = c.id) as team_count,
-        (SELECT COUNT(*) FROM competition_judges WHERE competition_id = c.id) as judge_count,
-        (SELECT COUNT(*) FROM judging_criteria WHERE competition_id = c.id) as criteria_count,
-        (SELECT COALESCE(SUM(max_marks), 0) FROM judging_criteria WHERE competition_id = c.id) as total_max_marks,
-        (SELECT COUNT(*) FROM evaluations WHERE competition_id = c.id AND status = 'submitted') as submitted_evaluations
-      FROM competitions c
-    `;
+    const teams = teamsSnap.docs.map((d) => d.data() as TeamDoc);
+    const cjList = cjSnap.docs.map((d) => d.data() as CompetitionJudgeDoc);
+    const criteria = criteriaSnap.docs.map((d) => d.data() as JudgingCriterionDoc);
+    const evals = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
 
-    const params: any[] = [];
-    if (statusFilter && ['Upcoming', 'Active', 'Completed'].includes(statusFilter)) {
-      query += ` WHERE c.status = ?`;
-      params.push(statusFilter);
-    }
-
-    query += ` ORDER BY 
-      CASE c.status 
-        WHEN 'Active' THEN 1 
-        WHEN 'Upcoming' THEN 2 
-        WHEN 'Completed' THEN 3 
-      END, 
-      c.id DESC`;
-
-    const competitions = db.prepare(query).all(...params);
+    const competitions = compsSnap.docs
+      .map((d) => d.data() as CompetitionDoc)
+      .sort((a, b) => (STATUS_ORDER[a.status] || 9) - (STATUS_ORDER[b.status] || 9) || b.id - a.id)
+      .map((c) => {
+        const compCriteria = criteria.filter((cr) => cr.competition_id === c.id);
+        return {
+          ...c,
+          team_count: teams.filter((t) => t.competition_id === c.id).length,
+          judge_count: cjList.filter((cj) => cj.competition_id === c.id).length,
+          criteria_count: compCriteria.length,
+          total_max_marks: compCriteria.reduce((sum, cr) => sum + Number(cr.max_marks), 0),
+          submitted_evaluations: evals.filter(
+            (e) => e.competition_id === c.id && e.status === 'submitted'
+          ).length,
+        };
+      });
 
     return NextResponse.json({ competitions });
   } catch (error: any) {
     console.error('Competitions GET error:', error);
-    return NextResponse.json({ error: error?.message || 'Failed to fetch competitions' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to fetch competitions' },
+      { status: 500 }
+    );
   }
 }
 
@@ -71,30 +94,35 @@ export async function POST(request: Request) {
       );
     }
 
-    const validStatus = ['Upcoming', 'Active', 'Completed'].includes(status) ? status : 'Upcoming';
+    const validStatus: 'Upcoming' | 'Active' | 'Completed' = [
+      'Upcoming',
+      'Active',
+      'Completed',
+    ].includes(status)
+      ? status
+      : 'Upcoming';
     const now = new Date().toISOString();
-    const db = getDatabase();
+    const db = getDb();
+    const newCompId = await nextId(COLLECTIONS.COMPETITIONS);
 
-    const insertResult = db
-      .prepare(`
-        INSERT INTO competitions (name, description, event_date, venue, status, max_teams, max_judges, is_results_published, is_finalized, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
-      `)
-      .run(
-        String(name).trim(),
-        description ? String(description).trim() : '',
-        event_date,
-        String(venue).trim(),
-        validStatus,
-        Number(max_teams) || 10,
-        Number(max_judges) || 5,
-        now,
-        now
-      );
+    const compDoc: CompetitionDoc = {
+      id: newCompId,
+      name: String(name).trim(),
+      description: description ? String(description).trim() : '',
+      event_date: String(event_date),
+      venue: String(venue).trim(),
+      status: validStatus,
+      max_teams: Number(max_teams) || 10,
+      max_judges: Number(max_judges) || 5,
+      is_results_published: 0,
+      is_finalized: 0,
+      created_at: now,
+      updated_at: now,
+    };
 
-    const newCompId = Number(insertResult.lastInsertRowid);
+    const batch = db.batch();
+    batch.set(db.collection(COLLECTIONS.COMPETITIONS).doc(String(newCompId)), compDoc);
 
-    // Optionally add standard default criteria if requested
     if (init_default_criteria) {
       const defaultCriteria = [
         { name: 'Innovation & Originality', desc: 'Novelty of idea and creative thinking', max: 20, order: 1 },
@@ -105,17 +133,23 @@ export async function POST(request: Request) {
         { name: 'Teamwork & Execution', desc: 'Team collaboration and stage presence', max: 15, order: 6 },
       ];
 
-      const insertCrit = db.prepare(`
-        INSERT INTO judging_criteria (competition_id, name, description, max_marks, order_index, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `);
-
       for (const crit of defaultCriteria) {
-        insertCrit.run(newCompId, crit.name, crit.desc, crit.max, crit.order, now);
+        const critId = await nextId(COLLECTIONS.JUDGING_CRITERIA);
+        batch.set(db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(critId)), {
+          id: critId,
+          competition_id: newCompId,
+          name: crit.name,
+          description: crit.desc,
+          max_marks: crit.max,
+          order_index: crit.order,
+          created_at: now,
+        });
       }
     }
 
-    logActivity(
+    await batch.commit();
+
+    await logActivity(
       user.id,
       user.full_name,
       'COMPETITION_CREATED',
@@ -130,6 +164,9 @@ export async function POST(request: Request) {
     });
   } catch (error: any) {
     console.error('Competitions POST error:', error);
-    return NextResponse.json({ error: error?.message || 'Failed to create competition' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to create competition' },
+      { status: 500 }
+    );
   }
 }

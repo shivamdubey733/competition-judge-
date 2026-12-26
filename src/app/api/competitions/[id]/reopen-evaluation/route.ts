@@ -1,5 +1,14 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, logActivity } from '@/lib/db';
+import {
+  COLLECTIONS,
+  evaluationDocId,
+  EvaluationDoc,
+  getDb,
+  JudgeDoc,
+  logActivity,
+  TeamDoc,
+  UserDoc,
+} from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
 
 export async function POST(
@@ -14,38 +23,61 @@ export async function POST(
 
     const competitionId = parseInt(params.id, 10);
     const body = await request.json();
-    const { evaluation_id, judge_id, team_id } = body;
+    const { evaluation_id, judge_id, team_id, reason } = body;
 
-    const db = getDatabase();
-    const now = new Date().toISOString();
+    const db = getDb();
+    let evalRef = null;
+    let targetEval: EvaluationDoc | null = null;
 
-    let targetEval: any = null;
-
-    if (evaluation_id) {
-      targetEval = db.prepare('SELECT * FROM evaluations WHERE id = ? AND competition_id = ?').get(evaluation_id, competitionId);
-    } else if (judge_id && team_id) {
-      targetEval = db.prepare('SELECT * FROM evaluations WHERE judge_id = ? AND team_id = ? AND competition_id = ?').get(judge_id, team_id, competitionId);
+    if (judge_id && team_id) {
+      evalRef = db
+        .collection(COLLECTIONS.EVALUATIONS)
+        .doc(evaluationDocId(competitionId, Number(team_id), Number(judge_id)));
+      const snap = await evalRef.get();
+      if (snap.exists) targetEval = snap.data() as EvaluationDoc;
+    } else if (evaluation_id) {
+      const snap = await db
+        .collection(COLLECTIONS.EVALUATIONS)
+        .where('id', '==', Number(evaluation_id))
+        .where('competition_id', '==', competitionId)
+        .limit(1)
+        .get();
+      if (!snap.empty) {
+        evalRef = snap.docs[0].ref;
+        targetEval = snap.docs[0].data() as EvaluationDoc;
+      }
     }
 
-    if (!targetEval) {
+    if (!evalRef || !targetEval) {
       return NextResponse.json({ error: 'Evaluation not found' }, { status: 404 });
     }
 
-    // Switch status back to 'draft'
-    db.prepare(`
-      UPDATE evaluations
-      SET status = 'draft', updated_at = ?
-      WHERE id = ?
-    `).run(now, targetEval.id);
+    await evalRef.update({
+      status: 'draft',
+      updated_at: new Date().toISOString(),
+    });
 
-    const team = db.prepare('SELECT name FROM teams WHERE id = ?').get(targetEval.team_id) as { name: string } | undefined;
-    const judge = db.prepare('SELECT u.full_name FROM judges j JOIN users u ON j.user_id = u.id WHERE j.id = ?').get(targetEval.judge_id) as { full_name: string } | undefined;
+    const [teamSnap, judgeSnap] = await Promise.all([
+      db.collection(COLLECTIONS.TEAMS).doc(String(targetEval.team_id)).get(),
+      db.collection(COLLECTIONS.JUDGES).doc(String(targetEval.judge_id)).get(),
+    ]);
 
-    logActivity(
+    const teamName = teamSnap.exists ? (teamSnap.data() as TeamDoc).name : `Team #${targetEval.team_id}`;
+    let judgeName = `Judge #${targetEval.judge_id}`;
+    if (judgeSnap.exists) {
+      const uSnap = await db
+        .collection(COLLECTIONS.USERS)
+        .doc(String((judgeSnap.data() as JudgeDoc).user_id))
+        .get();
+      if (uSnap.exists) judgeName = (uSnap.data() as UserDoc).full_name;
+    }
+
+    const reasonText = reason && String(reason).trim() ? ` (Reason: ${String(reason).trim()})` : '';
+    await logActivity(
       user.id,
       user.full_name,
       'EVALUATION_REOPENED',
-      `Admin reopened evaluation for judge "${judge?.full_name}" on team "${team?.name}" to allow revisions`,
+      `Admin reopened evaluation for judge "${judgeName}" on team "${teamName}" to allow revisions${reasonText}`,
       competitionId
     );
 
@@ -54,6 +86,9 @@ export async function POST(
       message: 'Evaluation has been successfully reopened for editing.',
     });
   } catch (error: any) {
-    return NextResponse.json({ error: error?.message || 'Failed to reopen evaluation' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to reopen evaluation' },
+      { status: 500 }
+    );
   }
 }

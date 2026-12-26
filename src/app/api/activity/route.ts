@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db';
+import { ActivityLogDoc, COLLECTIONS, CompetitionDoc, getDb } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -12,35 +12,34 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const competitionId = searchParams.get('competition_id');
-    const limit = Math.min(200, parseInt(searchParams.get('limit') || '100', 10));
+    const competitionIdStr = searchParams.get('competition_id');
+    const limit = Math.min(200, Math.max(1, parseInt(searchParams.get('limit') || '100', 10)));
 
-    const db = getDatabase();
+    const db = getDb();
+    const [logsSnap, compsSnap] = await Promise.all([
+      competitionIdStr
+        ? db
+            .collection(COLLECTIONS.ACTIVITY_LOGS)
+            .where('competition_id', '==', parseInt(competitionIdStr, 10))
+            .get()
+        : db.collection(COLLECTIONS.ACTIVITY_LOGS).get(),
+      db.collection(COLLECTIONS.COMPETITIONS).get(),
+    ]);
 
-    let query = `
-      SELECT 
-        a.id,
-        a.user_id,
-        a.user_name,
-        a.action,
-        a.details,
-        a.competition_id,
-        a.created_at,
-        c.name as competition_name
-      FROM activity_logs a
-      LEFT JOIN competitions c ON a.competition_id = c.id
-    `;
-
-    const params: any[] = [];
-    if (competitionId) {
-      query += ` WHERE a.competition_id = ? `;
-      params.push(parseInt(competitionId, 10));
+    const compNames = new Map<number, string>();
+    for (const d of compsSnap.docs) {
+      const c = d.data() as CompetitionDoc;
+      compNames.set(c.id, c.name);
     }
 
-    query += ` ORDER BY a.id DESC LIMIT ? `;
-    params.push(limit);
-
-    const logs = db.prepare(query).all(...params);
+    const logs = logsSnap.docs
+      .map((d) => d.data() as ActivityLogDoc)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit)
+      .map((log) => ({
+        ...log,
+        competition_name: log.competition_id ? compNames.get(log.competition_id) || null : null,
+      }));
 
     return NextResponse.json({ logs });
   } catch (error: any) {

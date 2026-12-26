@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { calculateCompetitionResults } from '@/lib/scoring';
-import { getDatabase } from '@/lib/db';
+import { COLLECTIONS, CompetitionDoc, getDb } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,13 +14,14 @@ export async function GET(
       return NextResponse.json({ error: 'Invalid competition ID' }, { status: 400 });
     }
 
-    const db = getDatabase();
-    const comp = db.prepare('SELECT is_results_published, status FROM competitions WHERE id = ?').get(competitionId) as { is_results_published: number; status: string } | undefined;
+    const db = getDb();
+    const compSnap = await db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get();
 
-    if (!comp) {
+    if (!compSnap.exists) {
       return NextResponse.json({ error: 'Competition not found' }, { status: 404 });
     }
 
+    const comp = compSnap.data() as CompetitionDoc;
     if (!comp.is_results_published && comp.status !== 'Completed') {
       return NextResponse.json(
         { error: 'Official results for this competition have not been released to the public yet.' },
@@ -28,9 +29,8 @@ export async function GET(
       );
     }
 
-    const results = calculateCompetitionResults(competitionId);
+    const results = await calculateCompetitionResults(competitionId);
 
-    // Sanitize results for public viewing (strip internal judge IDs or sensitive contact info)
     const publicResults = {
       competition_id: results.competition_id,
       competition_name: results.competition_name,
@@ -49,7 +49,6 @@ export async function GET(
         final_score: r.final_score,
         average_score: r.average_score,
         is_tied: r.is_tied,
-        // Individual judge scores without private remarks
         judge_scores: r.judge_scores.map((js) => ({
           judge_name: js.judge_name,
           organization: js.organization,
@@ -60,6 +59,9 @@ export async function GET(
 
     return NextResponse.json({ leaderboard: publicResults });
   } catch (error: any) {
-    return NextResponse.json({ error: error?.message || 'Failed to fetch public leaderboard' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to fetch public leaderboard' },
+      { status: 500 }
+    );
   }
 }

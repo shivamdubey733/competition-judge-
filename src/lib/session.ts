@@ -1,9 +1,19 @@
 import { cookies } from 'next/headers';
 import crypto from 'node:crypto';
-import { getDatabase } from './db';
+import { COLLECTIONS, getDb, JudgeDoc, UserDoc } from './db';
 
 const SESSION_COOKIE_NAME = 'competition_judge_session';
-const SECRET_KEY = process.env.SESSION_SECRET || 'competition-judge-super-secure-jwt-key-2026';
+
+function getSecretKey(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (secret && secret.length >= 16) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    console.warn(
+      'WARNING: SESSION_SECRET is not set or too short. Set a strong 32+ char SESSION_SECRET in production.'
+    );
+  }
+  return secret || 'competition-judge-dev-secret-change-in-production-2026';
+}
 
 export interface AuthUser {
   id: number;
@@ -21,7 +31,7 @@ export function signPayload(payload: object): string {
   const jsonStr = JSON.stringify(payload);
   const base64Payload = Buffer.from(jsonStr).toString('base64url');
   const signature = crypto
-    .createHmac('sha256', SECRET_KEY)
+    .createHmac('sha256', getSecretKey())
     .update(base64Payload)
     .digest('base64url');
   return `${base64Payload}.${signature}`;
@@ -33,22 +43,20 @@ export function verifyAndDecodeToken(token: string): AuthUser | null {
     if (!base64Payload || !signature) return null;
 
     const expectedSignature = crypto
-      .createHmac('sha256', SECRET_KEY)
+      .createHmac('sha256', getSecretKey())
       .update(base64Payload)
       .digest('base64url');
 
-    if (
-      !crypto.timingSafeEqual(
-        Buffer.from(signature),
-        Buffer.from(expectedSignature)
-      )
-    ) {
+    const sigBuf = Buffer.from(signature);
+    const expBuf = Buffer.from(expectedSignature);
+    if (sigBuf.length !== expBuf.length) return null;
+
+    if (!crypto.timingSafeEqual(sigBuf, expBuf)) {
       return null;
     }
 
     const jsonStr = Buffer.from(base64Payload, 'base64url').toString('utf8');
-    const user = JSON.parse(jsonStr) as AuthUser;
-    return user;
+    return JSON.parse(jsonStr) as AuthUser;
   } catch {
     return null;
   }
@@ -60,37 +68,31 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   if (!token) return null;
 
   const decoded = verifyAndDecodeToken(token);
-  if (!decoded) return null;
+  if (!decoded || !decoded.id) return null;
 
-  // Verify user still exists and is active in database
-  const db = getDatabase();
-  const userRow = db
-    .prepare('SELECT id, username, email, full_name, role, is_active FROM users WHERE id = ?')
-    .get(decoded.id) as {
-    id: number;
-    username: string;
-    email: string;
-    full_name: string;
-    role: 'admin' | 'judge';
-    is_active: number;
-  } | undefined;
+  // Verify user still exists and is active in Firestore
+  const db = getDb();
+  const userSnap = await db.collection(COLLECTIONS.USERS).doc(String(decoded.id)).get();
+  if (!userSnap.exists) return null;
 
-  if (!userRow || !userRow.is_active) {
-    return null;
-  }
+  const userRow = userSnap.data() as UserDoc;
+  if (!userRow.is_active) return null;
 
-  let judge_id = null;
-  let organization = null;
-  let bio = null;
+  let judge_id: number | null = null;
+  let organization: string | null = null;
+  let bio: string | null = null;
 
   if (userRow.role === 'judge') {
-    const judgeRow = db
-      .prepare('SELECT id, organization, bio FROM judges WHERE user_id = ?')
-      .get(userRow.id) as { id: number; organization: string; bio: string } | undefined;
-    if (judgeRow) {
+    const judgeSnap = await db
+      .collection(COLLECTIONS.JUDGES)
+      .where('user_id', '==', userRow.id)
+      .limit(1)
+      .get();
+    if (!judgeSnap.empty) {
+      const judgeRow = judgeSnap.docs[0].data() as JudgeDoc;
       judge_id = judgeRow.id;
-      organization = judgeRow.organization;
-      bio = judgeRow.bio;
+      organization = judgeRow.organization || null;
+      bio = judgeRow.bio || null;
     }
   }
 

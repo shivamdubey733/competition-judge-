@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, logActivity } from '@/lib/db';
+import {
+  COLLECTIONS,
+  deleteWhere,
+  getDb,
+  logActivity,
+  nextId,
+  TeamDoc,
+  TeamMemberDoc,
+} from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: Request,
@@ -12,17 +22,23 @@ export async function GET(
       return NextResponse.json({ error: 'Invalid competition ID' }, { status: 400 });
     }
 
-    const db = getDatabase();
-    const teams = db.prepare(`
-      SELECT * FROM teams WHERE competition_id = ? ORDER BY id ASC
-    `).all(competitionId) as any[];
+    const db = getDb();
+    const [teamsSnap, membersSnap] = await Promise.all([
+      db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.TEAM_MEMBERS).get(),
+    ]);
 
-    // Fetch members for each team
-    for (const team of teams) {
-      team.members = db.prepare(`
-        SELECT * FROM team_members WHERE team_id = ? ORDER BY id ASC
-      `).all(team.id);
-    }
+    const allMembers = membersSnap.docs
+      .map((d) => d.data() as TeamMemberDoc)
+      .sort((a, b) => a.id - b.id);
+
+    const teams = teamsSnap.docs
+      .map((d) => d.data() as TeamDoc)
+      .sort((a, b) => a.id - b.id)
+      .map((t) => ({
+        ...t,
+        members: allMembers.filter((m) => m.team_id === t.id),
+      }));
 
     return NextResponse.json({ teams });
   } catch (error: any) {
@@ -55,50 +71,50 @@ export async function POST(
       );
     }
 
-    const db = getDatabase();
+    const db = getDb();
     const now = new Date().toISOString();
+    const teamId = await nextId(COLLECTIONS.TEAMS);
 
-    const result = db.prepare(`
-      INSERT INTO teams (competition_id, name, reg_number, description, contact_email, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      competitionId,
-      String(name).trim(),
-      String(reg_number).trim(),
-      description ? String(description).trim() : '',
-      contact_email ? String(contact_email).trim() : '',
-      now,
-      now
-    );
+    const teamDoc: TeamDoc = {
+      id: teamId,
+      competition_id: competitionId,
+      name: String(name).trim(),
+      reg_number: String(reg_number).trim(),
+      description: description ? String(description).trim() : '',
+      contact_email: contact_email ? String(contact_email).trim() : '',
+      created_at: now,
+      updated_at: now,
+    };
 
-    const teamId = Number(result.lastInsertRowid);
+    const batch = db.batch();
+    batch.set(db.collection(COLLECTIONS.TEAMS).doc(String(teamId)), teamDoc);
 
-    // Insert members if any
+    let addedMembers = 0;
     if (Array.isArray(members) && members.length > 0) {
-      const insertMember = db.prepare(`
-        INSERT INTO team_members (team_id, name, role, email, phone, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `);
-
       for (const m of members) {
         if (m.name && String(m.name).trim()) {
-          insertMember.run(
-            teamId,
-            String(m.name).trim(),
-            m.role ? String(m.role).trim() : 'Member',
-            m.email ? String(m.email).trim() : '',
-            m.phone ? String(m.phone).trim() : '',
-            now
-          );
+          const memberId = await nextId(COLLECTIONS.TEAM_MEMBERS);
+          batch.set(db.collection(COLLECTIONS.TEAM_MEMBERS).doc(String(memberId)), {
+            id: memberId,
+            team_id: teamId,
+            name: String(m.name).trim(),
+            role: m.role ? String(m.role).trim() : 'Member',
+            email: m.email ? String(m.email).trim() : '',
+            phone: m.phone ? String(m.phone).trim() : '',
+            created_at: now,
+          });
+          addedMembers++;
         }
       }
     }
 
-    logActivity(
+    await batch.commit();
+
+    await logActivity(
       user.id,
       user.full_name,
       'TEAM_ADDED',
-      `Added team "${name}" (${reg_number}) with ${members.length} member(s)`,
+      `Added team "${name}" (${reg_number}) with ${addedMembers} member(s)`,
       competitionId
     );
 
@@ -127,48 +143,50 @@ export async function PUT(
     const { team_id, name, reg_number, description, contact_email, members } = body;
 
     if (!team_id || !name || !reg_number) {
-      return NextResponse.json({ error: 'Team ID, name, and registration number are required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Team ID, name, and registration number are required' },
+        { status: 400 }
+      );
     }
 
-    const db = getDatabase();
+    const teamId = Number(team_id);
+    const db = getDb();
+    const ref = db.collection(COLLECTIONS.TEAMS).doc(String(teamId));
+    const snap = await ref.get();
+    if (!snap.exists || (snap.data() as TeamDoc).competition_id !== competitionId) {
+      return NextResponse.json({ error: 'Team not found' }, { status: 404 });
+    }
+
     const now = new Date().toISOString();
+    await ref.update({
+      name: String(name).trim(),
+      reg_number: String(reg_number).trim(),
+      description: description ? String(description).trim() : '',
+      contact_email: contact_email ? String(contact_email).trim() : '',
+      updated_at: now,
+    });
 
-    db.prepare(`
-      UPDATE teams
-      SET name = ?, reg_number = ?, description = ?, contact_email = ?, updated_at = ?
-      WHERE id = ? AND competition_id = ?
-    `).run(
-      String(name).trim(),
-      String(reg_number).trim(),
-      description ? String(description).trim() : '',
-      contact_email ? String(contact_email).trim() : '',
-      now,
-      team_id,
-      competitionId
-    );
-
-    // Update members if array provided
     if (Array.isArray(members)) {
-      db.prepare('DELETE FROM team_members WHERE team_id = ?').run(team_id);
-      const insertMember = db.prepare(`
-        INSERT INTO team_members (team_id, name, role, email, phone, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `);
+      await deleteWhere(COLLECTIONS.TEAM_MEMBERS, 'team_id', teamId);
+      const batch = db.batch();
       for (const m of members) {
         if (m.name && String(m.name).trim()) {
-          insertMember.run(
-            team_id,
-            String(m.name).trim(),
-            m.role ? String(m.role).trim() : 'Member',
-            m.email ? String(m.email).trim() : '',
-            m.phone ? String(m.phone).trim() : '',
-            now
-          );
+          const memberId = await nextId(COLLECTIONS.TEAM_MEMBERS);
+          batch.set(db.collection(COLLECTIONS.TEAM_MEMBERS).doc(String(memberId)), {
+            id: memberId,
+            team_id: teamId,
+            name: String(m.name).trim(),
+            role: m.role ? String(m.role).trim() : 'Member',
+            email: m.email ? String(m.email).trim() : '',
+            phone: m.phone ? String(m.phone).trim() : '',
+            created_at: now,
+          });
         }
       }
+      await batch.commit();
     }
 
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       'TEAM_UPDATED',
@@ -194,22 +212,32 @@ export async function DELETE(
 
     const competitionId = parseInt(params.id, 10);
     const { searchParams } = new URL(request.url);
-    const teamId = searchParams.get('team_id');
+    const teamIdStr = searchParams.get('team_id');
 
-    if (!teamId) {
+    if (!teamIdStr) {
       return NextResponse.json({ error: 'Team ID is required' }, { status: 400 });
     }
 
-    const db = getDatabase();
-    const team = db.prepare('SELECT name FROM teams WHERE id = ? AND competition_id = ?').get(teamId, competitionId) as { name: string } | undefined;
+    const teamId = parseInt(teamIdStr, 10);
+    const db = getDb();
+    const ref = db.collection(COLLECTIONS.TEAMS).doc(String(teamId));
+    const snap = await ref.get();
 
-    if (!team) {
+    if (!snap.exists || (snap.data() as TeamDoc).competition_id !== competitionId) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
     }
 
-    db.prepare('DELETE FROM teams WHERE id = ? AND competition_id = ?').run(teamId, competitionId);
+    const team = snap.data() as TeamDoc;
+    const deletedEvalIds = await deleteWhere(COLLECTIONS.EVALUATIONS, 'team_id', teamId);
+    await Promise.all([
+      deleteWhere(COLLECTIONS.TEAM_MEMBERS, 'team_id', teamId),
+      ...deletedEvalIds.map((eid) =>
+        deleteWhere(COLLECTIONS.EVALUATION_SCORES, 'evaluation_id', eid)
+      ),
+      ref.delete(),
+    ]);
 
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       'TEAM_DELETED',

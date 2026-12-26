@@ -1,5 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, logActivity } from '@/lib/db';
+import {
+  COLLECTIONS,
+  CompetitionJudgeDoc,
+  deleteWhere,
+  EvaluationDoc,
+  getDb,
+  JudgeDoc,
+  logActivity,
+  nextId,
+  UserDoc,
+} from '@/lib/db';
 import { hashPassword } from '@/lib/auth-crypto';
 import { getCurrentUser } from '@/lib/session';
 
@@ -12,26 +22,47 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized: Admin access required' }, { status: 403 });
     }
 
-    const db = getDatabase();
+    const db = getDb();
+    const [judgesSnap, usersSnap, cjSnap, evalsSnap] = await Promise.all([
+      db.collection(COLLECTIONS.JUDGES).get(),
+      db.collection(COLLECTIONS.USERS).get(),
+      db.collection(COLLECTIONS.COMPETITION_JUDGES).get(),
+      db.collection(COLLECTIONS.EVALUATIONS).get(),
+    ]);
 
-    const judges = db.prepare(`
-      SELECT 
-        j.id as judge_id,
-        u.id as user_id,
-        u.username,
-        u.email,
-        u.full_name,
-        u.is_active,
-        j.bio,
-        j.organization,
-        j.phone,
-        j.created_at,
-        (SELECT COUNT(*) FROM competition_judges WHERE judge_id = j.id) as assigned_competitions_count,
-        (SELECT COUNT(*) FROM evaluations WHERE judge_id = j.id AND status = 'submitted') as completed_evaluations_count
-      FROM judges j
-      JOIN users u ON j.user_id = u.id
-      ORDER BY u.full_name ASC
-    `).all();
+    const userMap = new Map<number, UserDoc>();
+    for (const d of usersSnap.docs) {
+      const u = d.data() as UserDoc;
+      userMap.set(u.id, u);
+    }
+
+    const cjList = cjSnap.docs.map((d) => d.data() as CompetitionJudgeDoc);
+    const evals = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
+
+    const judges = judgesSnap.docs
+      .map((d) => d.data() as JudgeDoc)
+      .map((j) => {
+        const u = userMap.get(j.user_id);
+        if (!u) return null;
+        return {
+          judge_id: j.id,
+          user_id: u.id,
+          username: u.username,
+          email: u.email,
+          full_name: u.full_name,
+          is_active: u.is_active,
+          bio: j.bio || '',
+          organization: j.organization || '',
+          phone: j.phone || '',
+          created_at: j.created_at,
+          assigned_competitions_count: cjList.filter((cj) => cj.judge_id === j.id).length,
+          completed_evaluations_count: evals.filter(
+            (e) => e.judge_id === j.id && e.status === 'submitted'
+          ).length,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
 
     return NextResponse.json({ judges });
   } catch (error: any) {
@@ -64,18 +95,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const tempPassword = password && String(password).trim().length >= 4 
-      ? String(password).trim() 
-      : 'judge' + Math.floor(1000 + Math.random() * 9000);
+    const tempPassword =
+      password && String(password).trim().length >= 4
+        ? String(password).trim()
+        : 'Judge@' + Math.floor(1000 + Math.random() * 9000);
 
     const cleanUsername = String(username).trim().toLowerCase();
     const cleanEmail = String(email).trim().toLowerCase();
 
-    const db = getDatabase();
+    const db = getDb();
+    const [byUsername, byEmail] = await Promise.all([
+      db.collection(COLLECTIONS.USERS).where('username', '==', cleanUsername).limit(1).get(),
+      db.collection(COLLECTIONS.USERS).where('email', '==', cleanEmail).limit(1).get(),
+    ]);
 
-    // Check uniqueness
-    const existing = db.prepare('SELECT id FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?').get(cleanUsername, cleanEmail);
-    if (existing) {
+    if (!byUsername.empty || !byEmail.empty) {
       return NextResponse.json(
         { error: 'A user with this username or email address already exists.' },
         { status: 400 }
@@ -84,36 +118,39 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const passwordHash = hashPassword(tempPassword);
+    const [newUserId, newJudgeId] = await Promise.all([
+      nextId(COLLECTIONS.USERS),
+      nextId(COLLECTIONS.JUDGES),
+    ]);
 
-    const userResult = db.prepare(`
-      INSERT INTO users (username, email, password_hash, full_name, role, is_active, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'judge', 1, ?, ?)
-    `).run(
-      cleanUsername,
-      cleanEmail,
-      passwordHash,
-      String(name).trim(),
-      now,
-      now
-    );
+    const userDoc: UserDoc = {
+      id: newUserId,
+      username: cleanUsername,
+      email: cleanEmail,
+      password_hash: passwordHash,
+      full_name: String(name).trim(),
+      role: 'judge',
+      is_active: 1,
+      created_at: now,
+      updated_at: now,
+    };
 
-    const newUserId = Number(userResult.lastInsertRowid);
+    const judgeDoc: JudgeDoc = {
+      id: newJudgeId,
+      user_id: newUserId,
+      bio: bio ? String(bio).trim() : '',
+      organization: organization ? String(organization).trim() : 'Independent Judge',
+      phone: phone ? String(phone).trim() : '',
+      created_at: now,
+      updated_at: now,
+    };
 
-    const judgeResult = db.prepare(`
-      INSERT INTO judges (user_id, bio, organization, phone, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(
-      newUserId,
-      bio ? String(bio).trim() : '',
-      organization ? String(organization).trim() : 'Independent Judge',
-      phone ? String(phone).trim() : '',
-      now,
-      now
-    );
+    const batch = db.batch();
+    batch.set(db.collection(COLLECTIONS.USERS).doc(String(newUserId)), userDoc);
+    batch.set(db.collection(COLLECTIONS.JUDGES).doc(String(newJudgeId)), judgeDoc);
+    await batch.commit();
 
-    const newJudgeId = Number(judgeResult.lastInsertRowid);
-
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       'JUDGE_ACCOUNT_CREATED',
@@ -130,7 +167,10 @@ export async function POST(request: Request) {
     });
   } catch (error: any) {
     console.error('Create judge error:', error);
-    return NextResponse.json({ error: error?.message || 'Failed to create judge account' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to create judge account' },
+      { status: 500 }
+    );
   }
 }
 
@@ -148,46 +188,45 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Judge ID is required' }, { status: 400 });
     }
 
-    const db = getDatabase();
-    const judge = db.prepare('SELECT user_id FROM judges WHERE id = ?').get(judge_id) as { user_id: number } | undefined;
-    if (!judge) {
+    const db = getDb();
+    const judgeRef = db.collection(COLLECTIONS.JUDGES).doc(String(judge_id));
+    const judgeSnap = await judgeRef.get();
+    if (!judgeSnap.exists) {
       return NextResponse.json({ error: 'Judge record not found' }, { status: 404 });
     }
 
+    const currentJudge = judgeSnap.data() as JudgeDoc;
+    const userRef = db.collection(COLLECTIONS.USERS).doc(String(currentJudge.user_id));
     const now = new Date().toISOString();
 
-    // Update users table
-    if (name || email || is_active !== undefined || new_password) {
-      const currentUser = db.prepare('SELECT * FROM users WHERE id = ?').get(judge.user_id) as any;
-      const updatedName = name !== undefined ? String(name).trim() : currentUser.full_name;
-      const updatedEmail = email !== undefined ? String(email).trim().toLowerCase() : currentUser.email;
-      const updatedActive = is_active !== undefined ? (is_active ? 1 : 0) : currentUser.is_active;
-      const updatedHash = new_password && String(new_password).trim().length >= 4
-        ? hashPassword(String(new_password).trim())
-        : currentUser.password_hash;
-
-      db.prepare(`
-        UPDATE users
-        SET full_name = ?, email = ?, is_active = ?, password_hash = ?, updated_at = ?
-        WHERE id = ?
-      `).run(updatedName, updatedEmail, updatedActive, updatedHash, now, judge.user_id);
+    if (name !== undefined || email !== undefined || is_active !== undefined || new_password) {
+      const userSnap = await userRef.get();
+      if (userSnap.exists) {
+        const currentUser = userSnap.data() as UserDoc;
+        const updates: Partial<UserDoc> = {
+          full_name: name !== undefined ? String(name).trim() : currentUser.full_name,
+          email: email !== undefined ? String(email).trim().toLowerCase() : currentUser.email,
+          is_active: is_active !== undefined ? (is_active ? 1 : 0) : currentUser.is_active,
+          updated_at: now,
+        };
+        if (new_password && String(new_password).trim().length >= 4) {
+          updates.password_hash = hashPassword(String(new_password).trim());
+        }
+        await userRef.update(updates);
+      }
     }
 
-    // Update judges table
     if (organization !== undefined || bio !== undefined || phone !== undefined) {
-      const currentJudge = db.prepare('SELECT * FROM judges WHERE id = ?').get(judge_id) as any;
-      const updatedOrg = organization !== undefined ? String(organization).trim() : currentJudge.organization;
-      const updatedBio = bio !== undefined ? String(bio).trim() : currentJudge.bio;
-      const updatedPhone = phone !== undefined ? String(phone).trim() : currentJudge.phone;
-
-      db.prepare(`
-        UPDATE judges
-        SET organization = ?, bio = ?, phone = ?, updated_at = ?
-        WHERE id = ?
-      `).run(updatedOrg, updatedBio, updatedPhone, now, judge_id);
+      await judgeRef.update({
+        organization:
+          organization !== undefined ? String(organization).trim() : currentJudge.organization,
+        bio: bio !== undefined ? String(bio).trim() : currentJudge.bio,
+        phone: phone !== undefined ? String(phone).trim() : currentJudge.phone,
+        updated_at: now,
+      });
     }
 
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       'JUDGE_ACCOUNT_UPDATED',
@@ -208,31 +247,39 @@ export async function DELETE(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const judgeId = searchParams.get('judge_id');
-    if (!judgeId) {
+    const judgeIdStr = searchParams.get('judge_id');
+    if (!judgeIdStr) {
       return NextResponse.json({ error: 'judge_id parameter is required' }, { status: 400 });
     }
 
-    const db = getDatabase();
-    const judge = db.prepare(`
-      SELECT j.id, j.user_id, u.full_name, u.username
-      FROM judges j
-      JOIN users u ON j.user_id = u.id
-      WHERE j.id = ?
-    `).get(parseInt(judgeId, 10)) as { id: number; user_id: number; full_name: string; username: string } | undefined;
-
-    if (!judge) {
+    const judgeId = parseInt(judgeIdStr, 10);
+    const db = getDb();
+    const judgeRef = db.collection(COLLECTIONS.JUDGES).doc(String(judgeId));
+    const judgeSnap = await judgeRef.get();
+    if (!judgeSnap.exists) {
       return NextResponse.json({ error: 'Judge not found' }, { status: 404 });
     }
 
-    // Delete user will cascade to judge and assignments
-    db.prepare('DELETE FROM users WHERE id = ?').run(judge.user_id);
+    const judge = judgeSnap.data() as JudgeDoc;
+    const userSnap = await db.collection(COLLECTIONS.USERS).doc(String(judge.user_id)).get();
+    const userDoc = userSnap.exists ? (userSnap.data() as UserDoc) : null;
 
-    logActivity(
+    // Cascade delete assignments, evaluations, evaluation scores, judge profile, and user
+    const deletedEvalIds = await deleteWhere(COLLECTIONS.EVALUATIONS, 'judge_id', judgeId);
+    await Promise.all([
+      deleteWhere(COLLECTIONS.COMPETITION_JUDGES, 'judge_id', judgeId),
+      ...deletedEvalIds.map((eid) =>
+        deleteWhere(COLLECTIONS.EVALUATION_SCORES, 'evaluation_id', eid)
+      ),
+      judgeRef.delete(),
+      db.collection(COLLECTIONS.USERS).doc(String(judge.user_id)).delete(),
+    ]);
+
+    await logActivity(
       user.id,
       user.full_name,
       'JUDGE_ACCOUNT_DELETED',
-      `Deleted judge account: ${judge.full_name} (@${judge.username})`
+      `Deleted judge account: ${userDoc?.full_name || judgeId} (@${userDoc?.username || 'unknown'})`
     );
 
     return NextResponse.json({ success: true, message: 'Judge removed successfully' });

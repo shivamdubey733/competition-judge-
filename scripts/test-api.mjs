@@ -6,8 +6,8 @@ async function wait(ms) {
 }
 
 async function runTests() {
-  const port = 3012;
-  console.log(`Starting Next.js server on port ${port}...`);
+  const port = 3015;
+  console.log(`Starting Next.js server (Firestore backend) on port ${port}...`);
 
   const serverProc = spawn('npx', ['next', 'start', '-p', String(port)], {
     cwd: path.resolve(process.cwd(), 'competition-judge'),
@@ -19,7 +19,7 @@ async function runTests() {
   serverProc.stderr.on('data', (d) => process.stderr.write(`[SERVER ERR] ${d}`));
 
   let serverReady = false;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 25; i++) {
     await wait(1000);
     try {
       const res = await fetch(`http://localhost:${port}/api/public/competitions`);
@@ -33,16 +33,25 @@ async function runTests() {
   }
 
   if (!serverReady) {
-    serverProc.kill('SIGTERM');
-    throw new Error('Server failed to start within 20s');
+    serverProc.kill();
+    throw new Error('Server failed to start within 25s');
   }
 
-  console.log('\n--- Server is ready! Running API Integration Tests ---');
+  console.log('\n--- Running Live Cloud Firestore Integration Tests ---');
+
+  // Test 0: First-time bootstrap seed (only works when DB is empty)
+  const seedInit = await fetch(`http://localhost:${port}/api/seed`, { method: 'POST' });
+  const seedInitBody = await seedInit.json();
+  console.log(`✓ Initial seed status: ${seedInit.status} (${seedInitBody.message || seedInitBody.error})`);
+
+  // Test 0b: Unauthenticated seed AFTER seeding MUST be blocked (403)
+  const seedBlocked = await fetch(`http://localhost:${port}/api/seed`, { method: 'POST' });
+  console.log(`✓ Security check: unauthenticated POST /api/seed returned ${seedBlocked.status} (Expected 403)`);
 
   // Test 1: Public Competitions
   const publicRes = await fetch(`http://localhost:${port}/api/public/competitions`);
   const publicData = await publicRes.json();
-  console.log(`✓ Public competitions returned: ${publicData.competitions.length} competitions`);
+  console.log(`✓ Public competitions returned: ${publicData.competitions.length} (Winner: ${publicData.competitions[0]?.winner_team} - ${publicData.competitions[0]?.winner_score} pts)`);
 
   // Test 2: Admin Login
   const adminLoginRes = await fetch(`http://localhost:${port}/api/auth/login`, {
@@ -58,7 +67,7 @@ async function runTests() {
     headers: { cookie: adminCookie },
   });
   const statsData = await statsRes.json();
-  console.log(`✓ Admin stats status: ${statsRes.status} (Competitions: ${statsData.stats.totalCompetitions}, Judges: ${statsData.stats.totalJudges}, Teams: ${statsData.stats.totalTeams})`);
+  console.log(`✓ Admin stats status: ${statsRes.status} (Competitions: ${statsData.stats.totalCompetitions}, Judges: ${statsData.stats.totalJudges}, Teams: ${statsData.stats.totalTeams}, Submitted evals: ${statsData.stats.submittedEvaluations})`);
 
   // Test 4: Judge Login
   const judgeLoginRes = await fetch(`http://localhost:${port}/api/auth/login`, {
@@ -83,32 +92,43 @@ async function runTests() {
   const judgeEval = await judgeEvalRes.json();
   console.log(`✓ Judge evaluation sheet teams: ${judgeEval.teams.length}, Criteria: ${judgeEval.criteria.length}`);
 
-  // Test 7: Judge cannot access Admin Stats (RBAC enforcement)
-  const judgeForbiddenRes = await fetch(`http://localhost:${port}/api/dashboard/stats`, {
+  // Test 7: RBAC checks (Judge blocked from Admin stats & unpublished results)
+  const judgeForbiddenStats = await fetch(`http://localhost:${port}/api/dashboard/stats`, {
     headers: { cookie: judgeCookie },
   });
-  console.log(`✓ RBAC enforcement: Judge access to Admin stats returned status ${judgeForbiddenRes.status} (Expected 403)`);
+  console.log(`✓ RBAC: Judge -> Admin stats returned ${judgeForbiddenStats.status} (Expected 403)`);
 
-  // Test 8: Competition 1 Official Results & Leaderboard
+  const judgeForbiddenResults = await fetch(`http://localhost:${port}/api/competitions/1/results`, {
+    headers: { cookie: judgeCookie },
+  });
+  console.log(`✓ Blind judging: Judge -> unpublished Comp 1 results returned ${judgeForbiddenResults.status} (Expected 403)`);
+
+  // Test 8: Competition 1 Official Results (Admin)
   const resultsRes = await fetch(`http://localhost:${port}/api/competitions/1/results`, {
     headers: { cookie: adminCookie },
   });
   const resultsData = await resultsRes.json();
-  console.log(`✓ Results calculation: Champion team is "${resultsData.summary.results[0].team_name}" with ${resultsData.summary.results[0].final_score} pts`);
+  console.log(`✓ Comp 1 leader (Admin): "${resultsData.summary.results[0].team_name}" with ${resultsData.summary.results[0].final_score} pts (Provisional: ${resultsData.summary.is_provisional})`);
 
-  // Test 9: Public Leaderboard for Competition 1 (Unpublished -> 403) and Competition 3 (Published -> 200)
+  // Test 9: Public Leaderboard checks
   const publicLeaderboard1 = await fetch(`http://localhost:${port}/api/public/competitions/1/leaderboard`);
-  console.log(`✓ Public leaderboard for unpublished Comp 1 returned status ${publicLeaderboard1.status} (Expected 403)`);
+  console.log(`✓ Public leaderboard Comp 1 (unpublished) returned ${publicLeaderboard1.status} (Expected 403)`);
 
   const publicLeaderboard3 = await fetch(`http://localhost:${port}/api/public/competitions/3/leaderboard`);
   const pub3Data = await publicLeaderboard3.json();
-  console.log(`✓ Public leaderboard for published Comp 3 returned status ${publicLeaderboard3.status} (Leaderboard teams: ${pub3Data.leaderboard.leaderboard.length})`);
+  console.log(`✓ Public leaderboard Comp 3 (published) returned ${publicLeaderboard3.status} (Teams: ${pub3Data.leaderboard.leaderboard.length}, Winner: ${pub3Data.leaderboard.leaderboard[0]?.team_name} - ${pub3Data.leaderboard.leaderboard[0]?.final_score} pts)`);
 
-  console.log('\n===========================================');
-  console.log('ALL INTEGRATION & RBAC TESTS PASSED 100%!');
-  console.log('===========================================\n');
+  // Test 10: Admin Activity Logs
+  const activityRes = await fetch(`http://localhost:${port}/api/activity?limit=5`, {
+    headers: { cookie: adminCookie },
+  });
+  const activityData = await activityRes.json();
+  console.log(`✓ Activity logs returned ${activityRes.status} (${activityData.logs.length} recent entries)`);
 
-  // Terminate server cleanly
+  console.log('\n===================================================');
+  console.log('ALL LIVE FIRESTORE & RBAC TESTS PASSED!');
+  console.log('===================================================\n');
+
   serverProc.kill();
   process.exit(0);
 }

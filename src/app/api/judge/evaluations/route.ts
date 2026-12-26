@@ -1,6 +1,21 @@
 import { NextResponse } from 'next/server';
-import { getDatabase, logActivity } from '@/lib/db';
+import {
+  COLLECTIONS,
+  compJudgeDocId,
+  CompetitionDoc,
+  evalScoreDocId,
+  evaluationDocId,
+  EvaluationDoc,
+  EvaluationScoreDoc,
+  getDb,
+  JudgingCriterionDoc,
+  logActivity,
+  nextId,
+  TeamDoc,
+} from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
@@ -16,78 +31,79 @@ export async function GET(request: Request) {
     }
 
     const competitionId = parseInt(competitionIdStr, 10);
-    const db = getDatabase();
+    const db = getDb();
 
     // Verify judge is assigned to this competition
-    const assignment = db.prepare(`
-      SELECT * FROM competition_judges WHERE competition_id = ? AND judge_id = ?
-    `).get(competitionId, user.judge_id);
+    const assignmentSnap = await db
+      .collection(COLLECTIONS.COMPETITION_JUDGES)
+      .doc(compJudgeDocId(competitionId, user.judge_id))
+      .get();
 
-    if (!assignment) {
-      return NextResponse.json({ error: 'Access denied: You are not assigned to evaluate this competition' }, { status: 403 });
+    if (!assignmentSnap.exists) {
+      return NextResponse.json(
+        { error: 'Access denied: You are not assigned to evaluate this competition' },
+        { status: 403 }
+      );
     }
 
-    const competition = db.prepare(`
-      SELECT id, name, description, event_date, venue, status, is_finalized, is_results_published
-      FROM competitions WHERE id = ?
-    `).get(competitionId) as any;
+    const [compSnap, criteriaSnap, teamsSnap, evalsSnap] = await Promise.all([
+      db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
+      db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
+      db
+        .collection(COLLECTIONS.EVALUATIONS)
+        .where('competition_id', '==', competitionId)
+        .where('judge_id', '==', user.judge_id)
+        .get(),
+    ]);
 
-    // Criteria
-    const criteria = db.prepare(`
-      SELECT id, name, description, max_marks, order_index
-      FROM judging_criteria 
-      WHERE competition_id = ? 
-      ORDER BY order_index ASC, id ASC
-    `).all(competitionId) as Array<{ id: number; name: string; description: string; max_marks: number; order_index: number }>;
+    const competition = compSnap.exists ? (compSnap.data() as CompetitionDoc) : null;
 
-    // Teams
-    const teams = db.prepare(`
-      SELECT id, name, reg_number, description
-      FROM teams 
-      WHERE competition_id = ? 
-      ORDER BY id ASC
-    `).all(competitionId) as Array<{ id: number; name: string; reg_number: string; description: string }>;
+    const criteria = criteriaSnap.docs
+      .map((d) => d.data() as JudgingCriterionDoc)
+      .sort((a, b) => a.order_index - b.order_index || a.id - b.id);
 
-    // Fetch this judge's evaluations ONLY (other judges' evaluations are strictly excluded)
-    const judgeEvaluations = db.prepare(`
-      SELECT id, team_id, status, feedback, total_score, submitted_at, updated_at
-      FROM evaluations
-      WHERE competition_id = ? AND judge_id = ?
-    `).all(competitionId, user.judge_id) as any[];
+    const teams = teamsSnap.docs
+      .map((d) => d.data() as TeamDoc)
+      .sort((a, b) => a.id - b.id);
 
-    // Fetch scores for this judge's evaluations
+    // Fetch ONLY this judge's evaluations (blind judging)
+    const judgeEvaluations = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
+    const evalIds = judgeEvaluations.map((e) => e.id);
+
+    const scoresByEval: Record<number, Record<number, number>> = {};
+    for (let i = 0; i < evalIds.length; i += 30) {
+      const chunk = evalIds.slice(i, i + 30);
+      const scSnap = await db
+        .collection(COLLECTIONS.EVALUATION_SCORES)
+        .where('evaluation_id', 'in', chunk)
+        .get();
+      for (const d of scSnap.docs) {
+        const s = d.data() as EvaluationScoreDoc;
+        if (!scoresByEval[s.evaluation_id]) scoresByEval[s.evaluation_id] = {};
+        scoresByEval[s.evaluation_id][s.criterion_id] = Number(s.score);
+      }
+    }
+
     const evalMap: Record<number, any> = {};
     for (const ev of judgeEvaluations) {
-      const scoreRows = db.prepare(`
-        SELECT criterion_id, score FROM evaluation_scores WHERE evaluation_id = ?
-      `).all(ev.id) as Array<{ criterion_id: number; score: number }>;
-
-      const scores: Record<number, number> = {};
-      for (const s of scoreRows) {
-        scores[s.criterion_id] = Number(s.score);
-      }
-
       evalMap[ev.team_id] = {
         ...ev,
-        scores,
+        scores: scoresByEval[ev.id] || {},
       };
     }
 
-    // Attach evaluation to each team
-    const teamsWithEvaluations = teams.map((team) => {
-      const evaluation = evalMap[team.id] || null;
-      return {
-        ...team,
-        evaluation: evaluation || {
-          id: null,
-          status: 'pending',
-          feedback: '',
-          total_score: 0,
-          scores: {},
-          submitted_at: null,
-        },
-      };
-    });
+    const teamsWithEvaluations = teams.map((team) => ({
+      ...team,
+      evaluation: evalMap[team.id] || {
+        id: null,
+        status: 'pending',
+        feedback: '',
+        total_score: 0,
+        scores: {},
+        submitted_at: null,
+      },
+    }));
 
     const evaluatedCount = judgeEvaluations.filter((e) => e.status === 'submitted').length;
     const totalTeams = teams.length;
@@ -106,7 +122,10 @@ export async function GET(request: Request) {
     });
   } catch (error: any) {
     console.error('Judge evaluations GET error:', error);
-    return NextResponse.json({ error: error?.message || 'Failed to fetch evaluations' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to fetch evaluations' },
+      { status: 500 }
+    );
   }
 }
 
@@ -118,57 +137,69 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const {
-      competition_id,
-      team_id,
-      scores, // Record<string | number, number>
-      feedback = '',
-      action, // 'save_draft' | 'submit'
-    } = body;
+    const competitionId = Number(body.competition_id);
+    const teamId = Number(body.team_id);
+    const { scores, feedback = '', action } = body;
 
-    if (!competition_id || !team_id || !action) {
-      return NextResponse.json({ error: 'competition_id, team_id, and action are required' }, { status: 400 });
+    if (!competitionId || !teamId || !action) {
+      return NextResponse.json(
+        { error: 'competition_id, team_id, and action are required' },
+        { status: 400 }
+      );
     }
 
-    const db = getDatabase();
+    const db = getDb();
 
     // 1. Verify judge assignment
-    const assignment = db.prepare(`
-      SELECT * FROM competition_judges WHERE competition_id = ? AND judge_id = ?
-    `).get(competition_id, user.judge_id);
+    const assignmentSnap = await db
+      .collection(COLLECTIONS.COMPETITION_JUDGES)
+      .doc(compJudgeDocId(competitionId, user.judge_id))
+      .get();
 
-    if (!assignment) {
-      return NextResponse.json({ error: 'You are not assigned to evaluate this competition' }, { status: 403 });
+    if (!assignmentSnap.exists) {
+      return NextResponse.json(
+        { error: 'You are not assigned to evaluate this competition' },
+        { status: 403 }
+      );
     }
 
     // 2. Verify competition status & locking
-    const competition = db.prepare(`
-      SELECT id, name, status, is_finalized FROM competitions WHERE id = ?
-    `).get(competition_id) as { id: number; name: string; status: string; is_finalized: number } | undefined;
-
-    if (!competition) {
+    const compSnap = await db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get();
+    if (!compSnap.exists) {
       return NextResponse.json({ error: 'Competition not found' }, { status: 404 });
     }
+    const competition = compSnap.data() as CompetitionDoc;
 
     if (competition.is_finalized) {
-      return NextResponse.json({ error: 'This competition has been finalized by the administrator. Scores are locked.' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'This competition has been finalized by the administrator. Scores are locked.' },
+        { status: 403 }
+      );
     }
 
-    // 3. Verify existing evaluation state (cannot edit if submitted unless reopened by admin)
-    const existingEval = db.prepare(`
-      SELECT id, status FROM evaluations WHERE competition_id = ? AND team_id = ? AND judge_id = ?
-    `).get(competition_id, team_id, user.judge_id) as { id: number; status: string } | undefined;
+    // 3. Verify existing evaluation state
+    const evalRef = db
+      .collection(COLLECTIONS.EVALUATIONS)
+      .doc(evaluationDocId(competitionId, teamId, user.judge_id));
+    const existingSnap = await evalRef.get();
+    const existingEval = existingSnap.exists ? (existingSnap.data() as EvaluationDoc) : null;
 
     if (existingEval && existingEval.status === 'submitted') {
-      return NextResponse.json({
-        error: 'This evaluation has already been officially submitted. Contact the administrator to reopen it if changes are needed.',
-      }, { status: 403 });
+      return NextResponse.json(
+        {
+          error:
+            'This evaluation has already been officially submitted. Contact the administrator to reopen it if changes are needed.',
+        },
+        { status: 403 }
+      );
     }
 
     // 4. Validate criteria & marks
-    const criteria = db.prepare(`
-      SELECT id, name, max_marks FROM judging_criteria WHERE competition_id = ?
-    `).all(competition_id) as Array<{ id: number; name: string; max_marks: number }>;
+    const criteriaSnap = await db
+      .collection(COLLECTIONS.JUDGING_CRITERIA)
+      .where('competition_id', '==', competitionId)
+      .get();
+    const criteria = criteriaSnap.docs.map((d) => d.data() as JudgingCriterionDoc);
 
     let calculatedTotal = 0;
     const cleanScores: Array<{ criterion_id: number; score: number }> = [];
@@ -178,84 +209,82 @@ export async function POST(request: Request) {
       const numVal = Number(rawVal);
 
       if (isNaN(numVal) || numVal < 0) {
-        return NextResponse.json({
-          error: `Invalid mark for "${crit.name}". Marks must be a positive number.`,
-        }, { status: 400 });
+        return NextResponse.json(
+          { error: `Invalid mark for "${crit.name}". Marks must be a positive number.` },
+          { status: 400 }
+        );
       }
 
       if (numVal > Number(crit.max_marks)) {
-        return NextResponse.json({
-          error: `Marks for "${crit.name}" cannot exceed the maximum allowed (${crit.max_marks} marks).`,
-        }, { status: 400 });
+        return NextResponse.json(
+          {
+            error: `Marks for "${crit.name}" cannot exceed the maximum allowed (${crit.max_marks} marks).`,
+          },
+          { status: 400 }
+        );
       }
 
       calculatedTotal += numVal;
       cleanScores.push({ criterion_id: crit.id, score: numVal });
     }
 
-    const newStatus = action === 'submit' ? 'submitted' : 'draft';
+    const newStatus: 'draft' | 'submitted' = action === 'submit' ? 'submitted' : 'draft';
     const now = new Date().toISOString();
-    const submittedAt = action === 'submit' ? now : null;
+    const submittedAt = action === 'submit' ? now : existingEval?.submitted_at || null;
+    const evaluationId = existingEval ? existingEval.id : await nextId(COLLECTIONS.EVALUATIONS);
 
-    let evaluationId = existingEval?.id;
+    const evalDoc: EvaluationDoc = {
+      id: evaluationId,
+      competition_id: competitionId,
+      team_id: teamId,
+      judge_id: user.judge_id,
+      status: newStatus,
+      feedback: feedback ? String(feedback).trim() : '',
+      total_score: Number(calculatedTotal.toFixed(2)),
+      submitted_at: submittedAt,
+      updated_at: now,
+    };
 
-    if (existingEval) {
-      // Update existing evaluation
-      db.prepare(`
-        UPDATE evaluations
-        SET status = ?, feedback = ?, total_score = ?, submitted_at = COALESCE(?, submitted_at), updated_at = ?
-        WHERE id = ?
-      `).run(newStatus, feedback ? String(feedback).trim() : '', calculatedTotal, submittedAt, now, existingEval.id);
-    } else {
-      // Insert new evaluation
-      const res = db.prepare(`
-        INSERT INTO evaluations (competition_id, team_id, judge_id, status, feedback, total_score, submitted_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        competition_id,
-        team_id,
-        user.judge_id,
-        newStatus,
-        feedback ? String(feedback).trim() : '',
-        calculatedTotal,
-        submittedAt,
-        now
-      );
-      evaluationId = Number(res.lastInsertRowid);
-    }
-
-    // Save individual criteria marks
-    const upsertScore = db.prepare(`
-      INSERT INTO evaluation_scores (evaluation_id, criterion_id, score)
-      VALUES (?, ?, ?)
-      ON CONFLICT(evaluation_id, criterion_id) DO UPDATE SET score = excluded.score
-    `);
-
+    const batch = db.batch();
+    batch.set(evalRef, evalDoc);
     for (const sc of cleanScores) {
-      upsertScore.run(evaluationId, sc.criterion_id, sc.score);
+      const scoreRef = db
+        .collection(COLLECTIONS.EVALUATION_SCORES)
+        .doc(evalScoreDocId(evaluationId, sc.criterion_id));
+      batch.set(scoreRef, {
+        evaluation_id: evaluationId,
+        criterion_id: sc.criterion_id,
+        score: sc.score,
+      });
     }
+    await batch.commit();
 
-    const team = db.prepare('SELECT name FROM teams WHERE id = ?').get(team_id) as { name: string } | undefined;
+    const teamSnap = await db.collection(COLLECTIONS.TEAMS).doc(String(teamId)).get();
+    const teamName = teamSnap.exists ? (teamSnap.data() as TeamDoc).name : `Team #${teamId}`;
 
-    logActivity(
+    await logActivity(
       user.id,
       user.full_name,
       action === 'submit' ? 'EVALUATION_SUBMITTED' : 'EVALUATION_DRAFT_SAVED',
-      `${action === 'submit' ? 'Submitted final evaluation' : 'Saved draft evaluation'} for team "${team?.name}" with total score ${calculatedTotal}`,
-      competition_id
+      `${action === 'submit' ? 'Submitted final evaluation' : 'Saved draft evaluation'} for team "${teamName}" with total score ${calculatedTotal}`,
+      competitionId
     );
 
     return NextResponse.json({
       success: true,
       evaluationId,
       status: newStatus,
-      total_score: calculatedTotal,
-      message: action === 'submit' 
-        ? `Evaluation successfully submitted! Total score: ${calculatedTotal}` 
-        : `Draft evaluation saved. Total score: ${calculatedTotal}`,
+      total_score: Number(calculatedTotal.toFixed(2)),
+      message:
+        action === 'submit'
+          ? `Evaluation successfully submitted! Total score: ${calculatedTotal}`
+          : `Draft evaluation saved. Total score: ${calculatedTotal}`,
     });
   } catch (error: any) {
     console.error('Judge evaluations POST error:', error);
-    return NextResponse.json({ error: error?.message || 'Failed to save evaluation' }, { status: 500 });
+    return NextResponse.json(
+      { error: error?.message || 'Failed to save evaluation' },
+      { status: 500 }
+    );
   }
 }
