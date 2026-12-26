@@ -3,22 +3,10 @@
 import React from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
-import { Trophy, ShieldCheck, Scale, LogOut, ExternalLink, RefreshCw } from 'lucide-react';
+import { Trophy, ShieldCheck, Scale, LogOut, ExternalLink } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
-  const { user, logout, login } = useAuth();
-
-  const handleQuickSwitch = async (role: 'admin' | 'judge1' | 'judge2' | 'judge3') => {
-    if (role === 'admin') {
-      await login('admin', 'admin123');
-    } else if (role === 'judge1') {
-      await login('judge_sarah', 'judge123');
-    } else if (role === 'judge2') {
-      await login('judge_michael', 'judge123');
-    } else if (role === 'judge3') {
-      await login('judge_priya', 'judge123');
-    }
-  };
+  const { user, logout } = useAuth();
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
@@ -72,59 +60,8 @@ export const Navbar: React.FC = () => {
             </Link>
           </nav>
 
-          {/* User Profile & Demo Switcher */}
+          {/* User Profile & Sign In */}
           <div className="flex items-center gap-3">
-            {/* Quick Demo Role Switcher for seamless testing */}
-            <div className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-semibold">
-              <span className="px-2 text-slate-700 flex items-center gap-1">
-                <RefreshCw className="w-3 h-3 text-slate-500" /> Demo:
-              </span>
-              <button
-                onClick={() => handleQuickSwitch('admin')}
-                className={`px-2 py-1 rounded text-xs transition-colors ${
-                  user?.role === 'admin'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                }`}
-                title="Switch to Chief Admin"
-              >
-                Admin
-              </button>
-              <button
-                onClick={() => handleQuickSwitch('judge1')}
-                className={`px-2 py-1 rounded text-xs transition-colors ${
-                  user?.username === 'judge_sarah'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                }`}
-                title="Switch to Judge Sarah"
-              >
-                Judge Sarah
-              </button>
-              <button
-                onClick={() => handleQuickSwitch('judge2')}
-                className={`px-2 py-1 rounded text-xs transition-colors ${
-                  user?.username === 'judge_michael'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                }`}
-                title="Switch to Judge Michael"
-              >
-                Judge Michael
-              </button>
-              <button
-                onClick={() => handleQuickSwitch('judge3')}
-                className={`px-2 py-1 rounded text-xs transition-colors ${
-                  user?.username === 'judge_priya'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                }`}
-                title="Switch to Judge Priya"
-              >
-                Judge Priya
-              </button>
-            </div>
-
             {user ? (
               <div className="flex items-center gap-3">
                 <div className="text-right">

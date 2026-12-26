@@ -12,15 +12,11 @@ import {
   Sparkles,
   ArrowRight,
   ExternalLink,
-  RotateCcw,
-  CheckCircle2,
 } from 'lucide-react';
 import { StatusBadge } from '@/components/StatusBadge';
 
 export default function HomePage() {
   const [competitions, setCompetitions] = useState<any[]>([]);
-  const [isSeeding, setIsSeeding] = useState(false);
-  const [seedMessage, setSeedMessage] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
@@ -35,21 +31,6 @@ export default function HomePage() {
   useEffect(() => {
     loadData();
   }, []);
-
-  const handleSeed = async () => {
-    setIsSeeding(true);
-    setSeedMessage(null);
-    try {
-      const res = await fetch('/api/seed', { method: 'POST' });
-      const data = await res.json();
-      setSeedMessage(data.message || 'Demo data re-seeded successfully!');
-      loadData();
-    } catch (e: any) {
-      setSeedMessage('Failed to seed: ' + e.message);
-    } finally {
-      setIsSeeding(false);
-    }
-  };
 
   return (
     <div className="flex-1 flex flex-col bg-slate-50">
@@ -101,31 +82,6 @@ export default function HomePage() {
               Public Results
             </Link>
           </div>
-
-          {/* Quick Demo Credentials Reminder */}
-          <div className="mt-8 pt-6 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-4 text-xs text-slate-400">
-            <span className="font-semibold text-slate-300">Quick Test Credentials:</span>
-            <span className="bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700 font-mono text-slate-300">
-              Admin: <b>admin</b> / <b>admin123</b>
-            </span>
-            <span className="bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700 font-mono text-slate-300">
-              Judges: <b>judge_sarah</b>, <b>judge_michael</b>, <b>judge_priya</b> / <b>judge123</b>
-            </span>
-            <button
-              onClick={handleSeed}
-              disabled={isSeeding}
-              className="text-xs text-blue-400 hover:text-blue-300 underline flex items-center gap-1 font-semibold disabled:opacity-50"
-            >
-              <RotateCcw className={`w-3 h-3 ${isSeeding ? 'animate-spin' : ''}`} />
-              Reset Demo Data
-            </button>
-          </div>
-
-          {seedMessage && (
-            <div className="mt-4 inline-block bg-blue-950/80 border border-blue-500/40 text-blue-300 text-xs px-4 py-2 rounded-xl">
-              {seedMessage}
-            </div>
-          )}
         </div>
       </section>
 
