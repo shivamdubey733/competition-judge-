@@ -14,13 +14,20 @@ export interface User {
   bio?: string | null;
 }
 
+export interface LoginResult {
+  success: boolean;
+  requiresOtp?: boolean;
+  challengeId?: string;
+  maskedEmail?: string;
+  user?: User;
+  error?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (
-    identifier: string,
-    password: string
-  ) => Promise<{ success: boolean; user?: User; error?: string }>;
+  login: (identifier: string, password: string) => Promise<LoginResult>;
+  verifyOtp: (challengeId: string, code: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -37,7 +44,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/auth/me');
       const data = await res.json();
       setUser(data.user || null);
-    } catch (err) {
+    } catch {
       setUser(null);
     } finally {
       setLoading(false);
@@ -48,7 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, []);
 
-  const login = async (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string): Promise<LoginResult> => {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -61,10 +68,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: data.error || 'Login failed' };
       }
 
+      if (data.requiresOtp) {
+        return {
+          success: true,
+          requiresOtp: true,
+          challengeId: data.challengeId,
+          maskedEmail: data.maskedEmail,
+        };
+      }
+
+      setUser(data.user);
+      return { success: true, requiresOtp: false, user: data.user };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error during login' };
+    }
+  };
+
+  const verifyOtp = async (challengeId: string, code: string): Promise<LoginResult> => {
+    try {
+      const res = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId, code }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        return { success: false, error: data.error || 'Invalid verification code' };
+      }
+
       setUser(data.user);
       return { success: true, user: data.user };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Network error during login' };
+      return { success: false, error: err.message || 'Network error during verification' };
     }
   };
 
@@ -78,7 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, verifyOtp, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

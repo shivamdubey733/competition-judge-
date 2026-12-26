@@ -14,6 +14,7 @@ export const COLLECTIONS = {
   EVALUATION_SCORES: 'evaluation_scores',
   TEAM_MEMBERS: 'team_members',
   ACTIVITY_LOGS: 'activity_logs',
+  ADMIN_OTPS: 'admin_otps',
 } as const;
 
 export interface UserDoc {

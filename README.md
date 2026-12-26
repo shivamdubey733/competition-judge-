@@ -95,6 +95,11 @@ FIREBASE_SERVICE_ACCOUNT_PATH=./firebase-service-account.json
 # Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 SESSION_SECRET=
 COOKIE_SECURE=false
+
+# Gmail SMTP for 6-digit Admin Email OTP (2FA)
+# Create a 16-letter App Password at https://myaccount.google.com/apppasswords
+SMTP_EMAIL=
+SMTP_APP_PASSWORD=
 ```
 
 ### 4. Run Locally
