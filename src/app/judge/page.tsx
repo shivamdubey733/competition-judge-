@@ -96,12 +96,12 @@ export default function JudgeDashboardPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex-1 flex flex-col md:flex-row min-h-[calc(100vh-4rem)] bg-slate-50">
       <JudgeSidebar />
 
-      <main className="flex-1 p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-x-hidden">
         {/* Welcome Header */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 sm:mb-8">
           <div>
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-blue-600/10 text-blue-600 rounded-xl">
@@ -136,7 +136,7 @@ export default function JudgeDashboardPage() {
         )}
 
         {/* Quick Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6 sm:mb-8">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
             <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Assigned Events</p>
             <div className="flex items-baseline justify-between">

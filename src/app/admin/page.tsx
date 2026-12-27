@@ -78,7 +78,7 @@ export default function AdminDashboardPage() {
     <div className="flex-1 flex flex-col md:flex-row bg-slate-50">
       <AdminSidebar onCreateClick={() => setIsModalOpen(true)} />
 
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl w-full overflow-x-hidden">
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div>

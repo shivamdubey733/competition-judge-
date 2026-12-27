@@ -331,7 +331,7 @@ export default function CompetitionHubPage() {
     <div className="flex-1 flex flex-col md:flex-row bg-slate-50">
       <AdminSidebar />
 
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl w-full overflow-x-hidden">
         {/* Breadcrumb Header */}
         <div className="flex items-center gap-2 text-xs text-slate-400 mb-3">
           <Link href="/admin/competitions" className="hover:text-slate-600 transition-colors">

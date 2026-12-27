@@ -291,12 +291,12 @@ export default function JudgeEvaluationPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex-1 flex flex-col md:flex-row min-h-[calc(100vh-4rem)] bg-slate-50">
       <JudgeSidebar />
 
-      <main className="flex-1 p-6 md:p-8 overflow-y-auto">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-x-hidden">
         {/* Navigation Breadcrumb */}
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/judge"
             className="inline-flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors"
@@ -322,7 +322,7 @@ export default function JudgeEvaluationPage() {
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs mb-8">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               <div className="space-y-2">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={competition.status} />
                   <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-full">
                     Max Score: {totalMaxMarks} Marks
@@ -340,7 +340,7 @@ export default function JudgeEvaluationPage() {
                 <p className="text-xs text-slate-500 max-w-3xl leading-relaxed">
                   {competition.description}
                 </p>
-                <div className="text-xs text-slate-400 flex items-center gap-3 pt-1">
+                <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
                   <span>Venue: <strong className="text-slate-700">{competition.venue}</strong></span>
                   <span>•</span>
                   <span>Date: <strong className="text-slate-700">{competition.event_date}</strong></span>
@@ -350,7 +350,7 @@ export default function JudgeEvaluationPage() {
               </div>
 
               {/* Progress Summary Card */}
-              <div className="bg-slate-50 border border-slate-200/80 p-4 rounded-xl shrink-0 min-w-[260px]">
+              <div className="bg-slate-50 border border-slate-200/80 p-4 rounded-xl w-full lg:w-auto lg:min-w-[260px] shrink-0">
                 <div className="flex items-center justify-between text-xs font-bold text-slate-700 mb-2">
                   <span>Your Evaluation Progress</span>
                   <span className="text-blue-600">{stats.progressPct}%</span>

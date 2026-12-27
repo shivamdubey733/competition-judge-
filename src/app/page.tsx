@@ -35,31 +35,31 @@ export default function HomePage() {
   return (
     <div className="flex-1 flex flex-col bg-slate-50">
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 text-white pt-16 pb-20 px-4 sm:px-6 lg:px-8 border-b border-slate-800">
+      <section className="relative overflow-hidden bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 text-white pt-10 pb-12 sm:pt-16 sm:pb-20 px-4 sm:px-6 lg:px-8 border-b border-slate-800">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-900/20 via-transparent to-transparent pointer-events-none" />
 
         <div className="max-w-5xl mx-auto text-center relative z-10">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-500/10 border border-blue-400/20 text-blue-300 text-xs font-semibold mb-6">
-            <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-            Enterprise Multi-Judge Scoring & Evaluation Platform
+          <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full bg-blue-500/10 border border-blue-400/20 text-blue-300 text-[11px] sm:text-xs font-semibold mb-5 sm:mb-6">
+            <Sparkles className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span>Multi-Judge Scoring &amp; Evaluation Platform</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-tight">
             COMPETITION <span className="text-blue-500">JUDGE</span>
-            <span className="block text-2xl sm:text-3xl font-extrabold text-slate-300 mt-2 font-sans">
+            <span className="block text-xl sm:text-3xl font-extrabold text-slate-300 mt-2 font-sans">
               Smart Evaluation System
             </span>
           </h1>
 
-          <p className="mt-5 text-base sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed">
+          <p className="mt-4 sm:mt-5 text-sm sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed">
             Empower colleges, hackathons, and global institutions to conduct unbiased competitions. Independent evaluators submit scores securely with automatic real-time rankings and podium results.
           </p>
 
           {/* Call to Actions */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+          <div className="mt-7 sm:mt-8 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3 sm:gap-3.5 max-w-xs sm:max-w-none mx-auto">
             <Link
               href="/admin"
-              className="inline-flex items-center gap-2 px-6 py-3.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold text-sm shadow-lg shadow-blue-600/30 transition-all hover:-translate-y-0.5 active:translate-y-0"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 sm:py-3.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold text-sm shadow-lg shadow-blue-600/30 transition-all hover:-translate-y-0.5 active:translate-y-0"
             >
               <ShieldCheck className="w-4 h-4" />
               Admin Dashboard
@@ -68,7 +68,7 @@ export default function HomePage() {
 
             <Link
               href="/judge"
-              className="inline-flex items-center gap-2 px-6 py-3.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-sm border border-slate-700 shadow-md transition-all hover:-translate-y-0.5"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 sm:py-3.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-sm border border-slate-700 shadow-md transition-all hover:-translate-y-0.5"
             >
               <Scale className="w-4 h-4 text-blue-400" />
               Judge Portal
@@ -76,7 +76,7 @@ export default function HomePage() {
 
             <Link
               href="/public"
-              className="inline-flex items-center gap-2 px-6 py-3.5 bg-white hover:bg-slate-100 text-slate-900 rounded-xl font-bold text-sm shadow-md transition-all hover:-translate-y-0.5"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 sm:py-3.5 bg-white hover:bg-slate-100 text-slate-900 rounded-xl font-bold text-sm shadow-md transition-all hover:-translate-y-0.5"
             >
               <ExternalLink className="w-4 h-4 text-slate-600" />
               Public Results
@@ -86,8 +86,8 @@ export default function HomePage() {
       </section>
 
       {/* Feature Highlights Grid */}
-      <section className="py-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <section className="py-8 sm:py-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
           <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
               <Scale className="w-5 h-5" />
