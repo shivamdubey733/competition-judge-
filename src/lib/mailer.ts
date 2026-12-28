@@ -1,6 +1,33 @@
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 
+export const DEFAULT_APP_URL = 'https://competition-judge-nu.vercel.app';
+
+export function getAppUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, '');
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured;
+  }
+  return DEFAULT_APP_URL;
+}
+
+export function getAppLoginUrl(): string {
+  return `${getAppUrl()}/login`;
+}
+
+function getHeaderImageUrl(): string {
+  return `${getAppUrl()}/email-header.jpg`;
+}
+
+function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function getOtpSecret(): string {
   return process.env.SESSION_SECRET || 'competition-judge-dev-secret-change-in-production-2026';
 }
@@ -57,46 +84,124 @@ function getTransporter() {
   };
 }
 
+/**
+ * Shared branded HTML email shell with professional header banner & footer.
+ */
+function buildBrandedEmailHtml(params: {
+  preheader: string;
+  bodyHtml: string;
+}): string {
+  const appUrl = getAppUrl();
+  const displayDomain = appUrl.replace(/^https?:\/\//i, '');
+  const headerImg = getHeaderImageUrl();
+  const year = new Date().getFullYear();
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>COMPETITION JUDGE – Smart Evaluation System</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a;">
+  <!-- Hidden Preheader -->
+  <div style="display: none; max-height: 0; overflow: hidden; opacity: 0; mso-hide: all;">
+    ${escapeHtml(params.preheader)}
+  </div>
+
+  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f1f5f9; padding: 24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width: 560px; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);">
+          <!-- Header Banner Image -->
+          <tr>
+            <td style="background-color: #0f172a; padding: 0; text-align: center; line-height: 0;">
+              <a href="${appUrl}" target="_blank" rel="noopener noreferrer" style="text-decoration: none; display: block;">
+                <img
+                  src="${headerImg}"
+                  alt="COMPETITION JUDGE – Smart Evaluation System"
+                  width="560"
+                  style="display: block; width: 100%; max-width: 560px; height: auto; border: 0; outline: none; background-color: #0f172a; color: #ffffff; font-size: 18px; font-weight: 800; line-height: 60px;"
+                />
+              </a>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding: 28px 28px 24px 28px; background-color: #ffffff;">
+              ${params.bodyHtml}
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 22px 28px; text-align: center;">
+              <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: 800; color: #0f172a; letter-spacing: 0.3px;">
+                COMPETITION <span style="color: #2563eb;">JUDGE</span> &middot; Smart Evaluation System
+              </p>
+              <p style="margin: 0 0 12px 0; font-size: 12px; color: #475569;">
+                <a href="${appUrl}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: none; font-weight: 600;">${displayDomain}</a>
+                &nbsp;&bull;&nbsp;
+                <a href="${appUrl}/public" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: none; font-weight: 600;">Public Results</a>
+                &nbsp;&bull;&nbsp;
+                <a href="${appUrl}/login" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: none; font-weight: 600;">Portal Login</a>
+              </p>
+              <p style="margin: 0 0 6px 0; font-size: 11px; color: #64748b; line-height: 1.5;">
+                This is an automated email from Competition Judge. Please keep your login credentials and verification codes confidential. Need help? Reply to this email or contact your event organizer.
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #94a3b8;">
+                &copy; ${year} Competition Judge. All rights reserved.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 export async function sendAdminOtpEmail(
   toEmail: string,
   code: string,
   fullName: string
 ): Promise<void> {
   const { smtpEmail, transporter } = getTransporter();
+  const appUrl = getAppUrl();
+  const displayDomain = appUrl.replace(/^https?:\/\//i, '');
+  const safeName = escapeHtml(fullName || 'Administrator');
+  const safeCode = escapeHtml(code);
 
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0;">
-      <div style="text-align: center; margin-bottom: 20px;">
-        <div style="display: inline-block; background: #0f172a; color: #ffffff; font-weight: 900; font-size: 16px; padding: 10px 18px; border-radius: 12px; letter-spacing: 0.5px;">
-          COMPETITION <span style="color: #3b82f6;">JUDGE</span>
-        </div>
-      </div>
-      <div style="background: #ffffff; border-radius: 12px; padding: 24px; border: 1px solid #e2e8f0;">
-        <h2 style="margin: 0 0 8px 0; color: #0f172a; font-size: 18px;">Admin Verification Code</h2>
-        <p style="margin: 0 0 20px 0; color: #475569; font-size: 14px; line-height: 1.5;">
-          Hi ${fullName || 'Administrator'}, enter this 6-digit code to complete your admin sign-in:
-        </p>
-        <div style="background: #eff6ff; border: 2px solid #bfdbfe; border-radius: 12px; padding: 16px; text-align: center; margin-bottom: 20px;">
-          <span style="font-family: 'Courier New', monospace; font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #1e3a8a;">
-            ${code}
-          </span>
-        </div>
-        <p style="margin: 0; color: #64748b; font-size: 12px; line-height: 1.5;">
-          This code expires in <strong>10 minutes</strong> and can only be used once. If you did not try to sign in, please change your admin password immediately.
-        </p>
-      </div>
-      <p style="margin: 16px 0 0 0; text-align: center; color: #94a3b8; font-size: 11px;">
-        COMPETITION JUDGE – Smart Evaluation System
-      </p>
+  const bodyHtml = `
+    <h2 style="margin: 0 0 8px 0; color: #0f172a; font-size: 20px; font-weight: 800;">Admin Verification Code</h2>
+    <p style="margin: 0 0 20px 0; color: #475569; font-size: 14px; line-height: 1.6;">
+      Hi <strong>${safeName}</strong>, use the 6-digit verification code below to complete your sign-in to the Competition Judge Admin Portal:
+    </p>
+    <div style="background-color: #eff6ff; border: 2px solid #93c5fd; border-radius: 12px; padding: 18px; text-align: center; margin-bottom: 20px;">
+      <span style="font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #1e3a8a;">
+        ${safeCode}
+      </span>
     </div>
+    <p style="margin: 0 0 12px 0; color: #475569; font-size: 13px; line-height: 1.5;">
+      This code expires in <strong>10 minutes</strong> and can only be used once. If you did not attempt to sign in, please change your admin password right away.
+    </p>
+    <p style="margin: 0; color: #64748b; font-size: 12px;">
+      Portal: <a href="${appUrl}/login" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: none; font-weight: 600;">${displayDomain}</a>
+    </p>
   `;
 
   await transporter.sendMail({
     from: `"COMPETITION JUDGE" <${smtpEmail}>`,
     to: toEmail,
     subject: `${code} is your Competition Judge Admin Login Code`,
-    text: `Your Competition Judge Admin verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not request this login, please change your password immediately.`,
-    html,
+    text: `Hi ${fullName || 'Administrator'},\n\nYour Competition Judge Admin verification code is: ${code}\n\nThis code expires in 10 minutes and can only be used once.\n\nPortal: ${appUrl}/login\n\nIf you did not request this login, please change your password immediately.\n\n© ${new Date().getFullYear()} Competition Judge – Smart Evaluation System`,
+    html: buildBrandedEmailHtml({
+      preheader: `Your 6-digit admin sign-in code is ${code} (expires in 10 minutes).`,
+      bodyHtml,
+    }),
   });
 }
 
@@ -105,57 +210,96 @@ export async function sendJudgeCredentialsEmail(params: {
   fullName: string;
   username: string;
   password: string;
-  loginUrl: string;
+  loginUrl?: string;
   isReset?: boolean;
 }): Promise<void> {
   const { smtpEmail, transporter } = getTransporter();
-  const { toEmail, fullName, username, password, loginUrl, isReset = false } = params;
+  const appUrl = getAppUrl();
+  const displayDomain = appUrl.replace(/^https?:\/\//i, '');
+  const loginUrl = params.loginUrl && /^https?:\/\//i.test(params.loginUrl)
+    ? params.loginUrl
+    : getAppLoginUrl();
+  const { toEmail, fullName, username, password, isReset = false } = params;
 
-  const heading = isReset ? 'Your Judge Password Was Reset' : 'Welcome to the Judging Panel';
+  const safeName = escapeHtml(fullName);
+  const safeUsername = escapeHtml(username);
+  const safeEmail = escapeHtml(toEmail);
+  const safePassword = escapeHtml(password);
+
+  const heading = isReset
+    ? 'Your Judge Password Has Been Reset'
+    : 'You Are Invited to Our Judging Panel!';
+
   const intro = isReset
-    ? `Hi ${fullName}, an administrator has reset your password for the Competition Judge portal. Use your updated credentials below to sign in:`
-    : `Hi ${fullName}, you have been invited as an official judge on the Competition Judge portal. Use the credentials below to sign in and evaluate your assigned competitions:`;
+    ? `Hi <strong>${safeName}</strong>, an event administrator has reset your password for the Competition Judge portal. Please use your updated login details below to sign in and continue evaluating your assigned competitions:`
+    : `Dear <strong>${safeName}</strong>, we are honored to invite you to serve as an <strong>Official Judge</strong> for our upcoming competitions on <strong>Competition Judge</strong>. Your expertise and fair evaluation help recognize the very best participating teams.`;
 
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0;">
-      <div style="text-align: center; margin-bottom: 20px;">
-        <div style="display: inline-block; background: #0f172a; color: #ffffff; font-weight: 900; font-size: 16px; padding: 10px 18px; border-radius: 12px; letter-spacing: 0.5px;">
-          COMPETITION <span style="color: #3b82f6;">JUDGE</span>
-        </div>
-      </div>
-      <div style="background: #ffffff; border-radius: 12px; padding: 24px; border: 1px solid #e2e8f0;">
-        <h2 style="margin: 0 0 8px 0; color: #0f172a; font-size: 18px;">${heading}</h2>
-        <p style="margin: 0 0 20px 0; color: #475569; font-size: 14px; line-height: 1.5;">
-          ${intro}
-        </p>
-        <div style="background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px; margin-bottom: 20px; font-size: 14px; color: #0f172a;">
-          <p style="margin: 0 0 8px 0;"><strong>Username:</strong> <code style="background: #ffffff; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">${username}</code></p>
-          <p style="margin: 0 0 8px 0;"><strong>Email:</strong> ${toEmail}</p>
-          <p style="margin: 0;"><strong>Temporary Password:</strong> <code style="background: #ffffff; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">${password}</code></p>
-        </div>
-        <div style="text-align: center; margin-bottom: 16px;">
-          <a href="${loginUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
-            Open Judge Login Portal
-          </a>
-        </div>
-        <p style="margin: 0; color: #64748b; font-size: 12px; line-height: 1.5;">
-          Please keep these credentials private. All evaluations you submit are confidential and hidden from other judges.
-        </p>
-      </div>
-      <p style="margin: 16px 0 0 0; text-align: center; color: #94a3b8; font-size: 11px;">
-        COMPETITION JUDGE – Smart Evaluation System
+  const highlightsHtml = isReset
+    ? ''
+    : `
+    <div style="background-color: #eff6ff; border-left: 4px solid #2563eb; border-radius: 8px; padding: 14px 16px; margin-bottom: 20px;">
+      <p style="margin: 0 0 8px 0; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #1e40af;">
+        What to Expect as a Judge
       </p>
+      <ul style="margin: 0; padding-left: 18px; color: #1e3a8a; font-size: 13px; line-height: 1.6;">
+        <li>Independent &amp; confidential blind scoring (other judges cannot see your marks).</li>
+        <li>Simple live evaluation table with automatic total calculation.</li>
+        <li>Save drafts anytime and submit final evaluations when ready.</li>
+      </ul>
+    </div>`;
+
+  const bodyHtml = `
+    <div style="display: inline-block; background-color: #dbeafe; color: #1d4ed8; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;">
+      ${isReset ? 'Security Update' : 'Official Invitation'}
     </div>
+    <h2 style="margin: 0 0 10px 0; color: #0f172a; font-size: 21px; font-weight: 800; line-height: 1.3;">${heading}</h2>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px; line-height: 1.6;">
+      ${intro}
+    </p>
+    ${highlightsHtml}
+    <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 18px; margin-bottom: 22px; font-size: 14px; color: #0f172a;">
+      <p style="margin: 0 0 10px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: #64748b;">
+        Your Judge Login Credentials
+      </p>
+      <p style="margin: 0 0 8px 0;"><strong>Username:</strong> <code style="background-color: #ffffff; padding: 3px 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-family: 'Courier New', monospace; font-weight: 700; color: #0f172a;">${safeUsername}</code></p>
+      <p style="margin: 0 0 8px 0;"><strong>Email:</strong> <span style="color: #1e293b;">${safeEmail}</span></p>
+      <p style="margin: 0;"><strong>Temporary Password:</strong> <code style="background-color: #ffffff; padding: 3px 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-family: 'Courier New', monospace; font-weight: 700; color: #0f172a;">${safePassword}</code></p>
+    </div>
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 16px;">
+      <tr>
+        <td align="center">
+          <a href="${loginUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 13px 28px; border-radius: 10px; border: 1px solid #1d4ed8;">
+            Open Judge Login Portal &rarr;
+          </a>
+        </td>
+      </tr>
+    </table>
+    <p style="margin: 0 0 14px 0; text-align: center; font-size: 12px; color: #64748b; line-height: 1.5;">
+      If the button doesn&rsquo;t open, visit:<br />
+      <a href="${loginUrl}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; font-weight: 600; text-decoration: underline; word-break: break-all;">${appUrl}</a>
+    </p>
+    <p style="margin: 0; color: #64748b; font-size: 12px; line-height: 1.5; border-top: 1px solid #f1f5f9; padding-top: 14px;">
+      On the login page, select the <strong>Judge Login</strong> tab and enter your username (or email) and password above. Thank you for contributing your time and expertise to our event!
+    </p>
   `;
 
   await transporter.sendMail({
     from: `"COMPETITION JUDGE" <${smtpEmail}>`,
     to: toEmail,
     subject: isReset
-      ? 'Your Competition Judge password has been reset'
-      : 'Your Judge Account Credentials – Competition Judge',
-    text: `${heading}\n\n${intro}\n\nLogin URL: ${loginUrl}\nUsername: ${username}\nEmail: ${toEmail}\nTemporary Password: ${password}\n\nKeep these credentials private.`,
-    html,
+      ? 'Your Competition Judge Password Has Been Reset'
+      : 'Official Invitation: Join Our Judging Panel – Competition Judge',
+    text: `${heading}\n\nDear ${fullName},\n\n${
+      isReset
+        ? 'An event administrator has reset your password for the Competition Judge portal.'
+        : 'We are honored to invite you to serve as an Official Judge for our upcoming competitions on Competition Judge.'
+    }\n\nWebsite: ${displayDomain}\nLogin URL: ${loginUrl}\nUsername: ${username}\nEmail: ${toEmail}\nTemporary Password: ${password}\n\nSelect the "Judge Login" tab on the login page to sign in. Please keep these credentials private.\n\n© ${new Date().getFullYear()} Competition Judge – Smart Evaluation System`,
+    html: buildBrandedEmailHtml({
+      preheader: isReset
+        ? 'Your judge portal password has been updated.'
+        : `You are invited to judge our upcoming competitions at ${displayDomain}.`,
+      bodyHtml,
+    }),
   });
 }
 
@@ -164,56 +308,77 @@ export async function sendAdminCredentialsEmail(params: {
   fullName: string;
   username: string;
   password: string;
-  loginUrl: string;
+  loginUrl?: string;
   isReset?: boolean;
 }): Promise<void> {
   const { smtpEmail, transporter } = getTransporter();
-  const { toEmail, fullName, username, password, loginUrl, isReset = false } = params;
+  const appUrl = getAppUrl();
+  const displayDomain = appUrl.replace(/^https?:\/\//i, '');
+  const loginUrl = params.loginUrl && /^https?:\/\//i.test(params.loginUrl)
+    ? params.loginUrl
+    : getAppLoginUrl();
+  const { toEmail, fullName, username, password, isReset = false } = params;
+
+  const safeName = escapeHtml(fullName);
+  const safeUsername = escapeHtml(username);
+  const safeEmail = escapeHtml(toEmail);
+  const safePassword = escapeHtml(password);
 
   const heading = isReset ? 'Your Admin Password Was Reset' : 'Event Admin Account Created';
   const intro = isReset
-    ? `Hi ${fullName}, the Super Admin has reset your password for the Competition Judge Admin portal. Use your updated credentials below to sign in:`
-    : `Hi ${fullName}, you have been added as an Event Admin on Competition Judge. You can create and manage your own competitions, teams, criteria, and judges independently:`;
+    ? `Hi <strong>${safeName}</strong>, the Super Admin has reset your password for the Competition Judge Admin Portal. Use your updated credentials below to sign in:`
+    : `Hi <strong>${safeName}</strong>, you have been added as an <strong>Event Admin</strong> on <strong>Competition Judge</strong>. You can now create and manage your own competitions, teams, judging criteria, and judges independently.`;
 
-  const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0;">
-      <div style="text-align: center; margin-bottom: 20px;">
-        <div style="display: inline-block; background: #0f172a; color: #ffffff; font-weight: 900; font-size: 16px; padding: 10px 18px; border-radius: 12px; letter-spacing: 0.5px;">
-          COMPETITION <span style="color: #3b82f6;">JUDGE</span>
-        </div>
-      </div>
-      <div style="background: #ffffff; border-radius: 12px; padding: 24px; border: 1px solid #e2e8f0;">
-        <h2 style="margin: 0 0 8px 0; color: #0f172a; font-size: 18px;">${heading}</h2>
-        <p style="margin: 0 0 20px 0; color: #475569; font-size: 14px; line-height: 1.5;">
-          ${intro}
-        </p>
-        <div style="background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px; margin-bottom: 20px; font-size: 14px; color: #0f172a;">
-          <p style="margin: 0 0 8px 0;"><strong>Username:</strong> <code style="background: #ffffff; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">${username}</code></p>
-          <p style="margin: 0 0 8px 0;"><strong>Email (used for 2FA code):</strong> ${toEmail}</p>
-          <p style="margin: 0;"><strong>Temporary Password:</strong> <code style="background: #ffffff; padding: 2px 6px; border-radius: 4px; border: 1px solid #e2e8f0;">${password}</code></p>
-        </div>
-        <div style="text-align: center; margin-bottom: 16px;">
-          <a href="${loginUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
-            Open Admin Login Portal
-          </a>
-        </div>
-        <p style="margin: 0; color: #64748b; font-size: 12px; line-height: 1.5;">
-          For security, a 6-digit verification code will be sent to this email each time you sign in. You will only see and manage competitions and judges created under your account.
-        </p>
-      </div>
-      <p style="margin: 16px 0 0 0; text-align: center; color: #94a3b8; font-size: 11px;">
-        COMPETITION JUDGE – Smart Evaluation System
-      </p>
+  const bodyHtml = `
+    <div style="display: inline-block; background-color: #e0e7ff; color: #3730a3; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;">
+      ${isReset ? 'Security Update' : 'Event Admin Access'}
     </div>
+    <h2 style="margin: 0 0 10px 0; color: #0f172a; font-size: 21px; font-weight: 800; line-height: 1.3;">${heading}</h2>
+    <p style="margin: 0 0 20px 0; color: #475569; font-size: 14px; line-height: 1.6;">
+      ${intro}
+    </p>
+    <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 18px; margin-bottom: 22px; font-size: 14px; color: #0f172a;">
+      <p style="margin: 0 0 10px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: #64748b;">
+        Your Admin Login Credentials
+      </p>
+      <p style="margin: 0 0 8px 0;"><strong>Username:</strong> <code style="background-color: #ffffff; padding: 3px 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-family: 'Courier New', monospace; font-weight: 700; color: #0f172a;">${safeUsername}</code></p>
+      <p style="margin: 0 0 8px 0;"><strong>Email (used for 2FA code):</strong> <span style="color: #1e293b;">${safeEmail}</span></p>
+      <p style="margin: 0;"><strong>Temporary Password:</strong> <code style="background-color: #ffffff; padding: 3px 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-family: 'Courier New', monospace; font-weight: 700; color: #0f172a;">${safePassword}</code></p>
+    </div>
+    <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 16px;">
+      <tr>
+        <td align="center">
+          <a href="${loginUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 13px 28px; border-radius: 10px; border: 1px solid #1d4ed8;">
+            Open Admin Login Portal &rarr;
+          </a>
+        </td>
+      </tr>
+    </table>
+    <p style="margin: 0 0 14px 0; text-align: center; font-size: 12px; color: #64748b; line-height: 1.5;">
+      If the button doesn&rsquo;t open, visit:<br />
+      <a href="${loginUrl}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; font-weight: 600; text-decoration: underline; word-break: break-all;">${appUrl}</a>
+    </p>
+    <p style="margin: 0; color: #64748b; font-size: 12px; line-height: 1.5; border-top: 1px solid #f1f5f9; padding-top: 14px;">
+      For security, a <strong>6-digit verification code</strong> will be sent to this email every time you sign in. Your workspace is isolated — you will only see and manage competitions and judges created under your account.
+    </p>
   `;
 
   await transporter.sendMail({
     from: `"COMPETITION JUDGE" <${smtpEmail}>`,
     to: toEmail,
     subject: isReset
-      ? 'Your Competition Judge Admin password has been reset'
+      ? 'Your Competition Judge Admin Password Has Been Reset'
       : 'Your Event Admin Account Credentials – Competition Judge',
-    text: `${heading}\n\n${intro}\n\nLogin URL: ${loginUrl}\nUsername: ${username}\nEmail: ${toEmail}\nTemporary Password: ${password}\n\nA 6-digit verification code will be sent to this email each time you sign in.`,
-    html,
+    text: `${heading}\n\nHi ${fullName},\n\n${
+      isReset
+        ? 'The Super Admin has reset your password for the Competition Judge Admin Portal.'
+        : 'You have been added as an Event Admin on Competition Judge.'
+    }\n\nWebsite: ${displayDomain}\nLogin URL: ${loginUrl}\nUsername: ${username}\nEmail (2FA code): ${toEmail}\nTemporary Password: ${password}\n\nA 6-digit verification code will be sent to this email each time you sign in. You will only see and manage competitions and judges created under your account.\n\n© ${new Date().getFullYear()} Competition Judge – Smart Evaluation System`,
+    html: buildBrandedEmailHtml({
+      preheader: isReset
+        ? 'Your Event Admin password has been reset.'
+        : `Your Event Admin account is ready at ${displayDomain}.`,
+      bodyHtml,
+    }),
   });
 }

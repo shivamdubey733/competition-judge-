@@ -10,7 +10,7 @@ import {
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth-crypto';
 import { isSuperAdmin } from '@/lib/auth-guards';
-import { isEmailConfigured, sendAdminCredentialsEmail } from '@/lib/mailer';
+import { getAppLoginUrl, isEmailConfigured, sendAdminCredentialsEmail } from '@/lib/mailer';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -151,13 +151,12 @@ export async function POST(request: Request) {
         emailError = 'SMTP email is not configured.';
       } else {
         try {
-          const origin = new URL(request.url).origin;
           await sendAdminCredentialsEmail({
             toEmail: cleanEmail,
             fullName: cleanName,
             username: cleanUsername,
             password: tempPassword,
-            loginUrl: `${origin}/login`,
+            loginUrl: getAppLoginUrl(),
             isReset: false,
           });
           emailSent = true;
@@ -277,13 +276,12 @@ export async function PUT(request: Request) {
         emailError = 'SMTP email is not configured.';
       } else {
         try {
-          const origin = new URL(request.url).origin;
           await sendAdminCredentialsEmail({
             toEmail: updates.email || target.email,
             fullName: updates.full_name || target.full_name,
             username: target.username,
             password: trimmedNewPass,
-            loginUrl: `${origin}/login`,
+            loginUrl: getAppLoginUrl(),
             isReset: true,
           });
           emailSent = true;

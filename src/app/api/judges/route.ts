@@ -13,7 +13,7 @@ import {
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth-crypto';
 import { canManageJudge } from '@/lib/auth-guards';
-import { isEmailConfigured, sendJudgeCredentialsEmail } from '@/lib/mailer';
+import { getAppLoginUrl, isEmailConfigured, sendJudgeCredentialsEmail } from '@/lib/mailer';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -175,13 +175,12 @@ export async function POST(request: Request) {
 
     if (send_email && isEmailConfigured()) {
       try {
-        const origin = new URL(request.url).origin;
         await sendJudgeCredentialsEmail({
           toEmail: cleanEmail,
           fullName: String(name).trim(),
           username: cleanUsername,
           password: tempPassword,
-          loginUrl: `${origin}/login`,
+          loginUrl: getAppLoginUrl(),
           isReset: false,
         });
         emailSent = true;
@@ -274,13 +273,12 @@ export async function PUT(request: Request) {
             emailError = 'SMTP email is not configured.';
           } else {
             try {
-              const origin = new URL(request.url).origin;
               await sendJudgeCredentialsEmail({
                 toEmail: updates.email || currentUser.email,
                 fullName: updates.full_name || currentUser.full_name,
                 username: currentUser.username,
                 password: String(new_password).trim(),
-                loginUrl: `${origin}/login`,
+                loginUrl: getAppLoginUrl(),
                 isReset: true,
               });
               emailSent = true;
