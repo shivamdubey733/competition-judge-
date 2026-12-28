@@ -11,6 +11,7 @@ import {
   ExternalLink,
   PlusCircle,
   HelpCircle,
+  Settings,
 } from 'lucide-react';
 
 interface AdminSidebarProps {
@@ -47,6 +48,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ onCreateClick }) => 
       shortLabel: 'Logs',
       href: '/admin/activity',
       icon: History,
+      exact: false,
+    },
+    {
+      label: 'Account Settings',
+      shortLabel: 'Settings',
+      href: '/admin/settings',
+      icon: Settings,
       exact: false,
     },
   ];

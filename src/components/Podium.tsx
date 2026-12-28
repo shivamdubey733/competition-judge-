@@ -21,7 +21,7 @@ export const Podium: React.FC<PodiumProps> = ({ results, maxScore, triggerConfet
           origin: { y: 0.6 },
           colors: ['#2563eb', '#f59e0b', '#10b981', '#6366f1'],
         });
-      } catch (e) {
+      } catch {
         // confetti fallback
       }
     }

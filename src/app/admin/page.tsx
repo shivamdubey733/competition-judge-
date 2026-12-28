@@ -12,14 +12,10 @@ import {
   Users2,
   Scale,
   CheckCircle2,
-  Clock,
   PlusCircle,
-  ArrowRight,
   Activity,
   Calendar,
-  Layers,
   ChevronRight,
-  TrendingUp,
 } from 'lucide-react';
 
 export default function AdminDashboardPage() {
@@ -59,6 +55,7 @@ export default function AdminDashboardPage() {
     if (user?.role === 'admin') {
       fetchStats();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading]);
 
   if (loading || isLoadingData) {

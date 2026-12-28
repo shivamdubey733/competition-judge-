@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Trophy,
-  Award,
   Search,
   Calendar,
   MapPin,
@@ -12,7 +11,6 @@ import {
   ShieldCheck,
   Users,
   Loader2,
-  ExternalLink,
   Sparkles,
 } from 'lucide-react';
 

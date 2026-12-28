@@ -17,13 +17,9 @@ import {
   EyeOff,
   AlertCircle,
   CheckCircle2,
-  Users2,
-  Calendar,
-  MapPin,
   RotateCcw,
   Loader2,
   Scale,
-  Sparkles,
 } from 'lucide-react';
 import { CompetitionResultsSummary } from '@/lib/scoring';
 
@@ -73,6 +69,7 @@ export default function CompetitionResultsPage() {
     if (user && user.role === 'admin') {
       fetchResults();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading, router, competitionId]);
 
   const handleTogglePublish = async () => {
@@ -362,7 +359,7 @@ export default function CompetitionResultsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
-                    {summary.results.map((team, idx) => {
+                    {summary.results.map((team) => {
                       const isChampion = team.rank === 1 && !summary.is_provisional;
                       const isTop3 = team.rank <= 3 && !summary.is_provisional;
 

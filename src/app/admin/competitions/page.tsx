@@ -11,14 +11,10 @@ import {
   Trophy,
   PlusCircle,
   Search,
-  Filter,
   Calendar,
   MapPin,
-  Users2,
-  Scale,
-  Award,
-  ChevronRight,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 
 export default function CompetitionsManagementPage() {
@@ -30,6 +26,31 @@ export default function CompetitionsManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
+  const handleDeleteCompetition = async (compId: number, compName: string) => {
+    if (
+      !confirm(
+        `Delete competition "${compName}"? This permanently removes all its teams, criteria, evaluations, and scores.`
+      )
+    ) {
+      return;
+    }
+    setFeedback(null);
+    setDeletingId(compId);
+    try {
+      const res = await fetch(`/api/competitions/${compId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to delete competition');
+      setCompetitions((prev) => prev.filter((c) => c.id !== compId));
+      setFeedback({ text: `Deleted competition "${compName}".`, type: 'success' });
+    } catch (err: any) {
+      setFeedback({ text: err.message || 'Failed to delete competition.', type: 'error' });
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const fetchCompetitions = async () => {
     try {
@@ -52,6 +73,7 @@ export default function CompetitionsManagementPage() {
     if (user?.role === 'admin') {
       fetchCompetitions();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading]);
 
   const filteredCompetitions = competitions.filter((comp) => {
@@ -117,6 +139,22 @@ export default function CompetitionsManagementPage() {
             ))}
           </div>
         </div>
+
+        {/* Feedback Banner */}
+        {feedback && (
+          <div
+            className={`mb-4 p-3 rounded-xl text-xs font-semibold flex items-center justify-between border ${
+              feedback.type === 'success'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-rose-50 text-rose-800 border-rose-200'
+            }`}
+          >
+            <span>{feedback.text}</span>
+            <button onClick={() => setFeedback(null)} className="font-bold opacity-70 hover:opacity-100">
+              ✕
+            </button>
+          </div>
+        )}
 
         {/* Competitions Table / Card List */}
         {isLoading ? (
@@ -202,6 +240,21 @@ export default function CompetitionsManagementPage() {
                   >
                     Manage Hub
                   </Link>
+
+                  <button
+                    type="button"
+                    disabled={deletingId === comp.id}
+                    onClick={() => handleDeleteCompetition(comp.id, comp.name)}
+                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors disabled:opacity-50"
+                    title="Delete Competition"
+                    aria-label={`Delete ${comp.name}`}
+                  >
+                    {deletingId === comp.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
               </div>
             ))}

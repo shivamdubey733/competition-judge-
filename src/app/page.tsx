@@ -6,8 +6,6 @@ import {
   Trophy,
   Scale,
   ShieldCheck,
-  Award,
-  Users,
   ChevronRight,
   Sparkles,
   ArrowRight,

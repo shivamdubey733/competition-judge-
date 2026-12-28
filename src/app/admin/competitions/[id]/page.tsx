@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useTransition } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -15,11 +15,8 @@ import {
   Trash2,
   Edit2,
   CheckCircle2,
-  AlertCircle,
   RotateCcw,
-  ExternalLink,
   ChevronRight,
-  UserPlus,
   Lock,
   Unlock,
   Eye,
@@ -29,7 +26,6 @@ import {
   Save,
   Loader2,
   Table,
-  Sparkles,
 } from 'lucide-react';
 
 export default function CompetitionHubPage() {
@@ -128,6 +124,7 @@ export default function CompetitionHubPage() {
     if (user?.role === 'admin' && competitionId) {
       loadCompetitionData();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading, competitionId]);
 
   // Handler: Save Overview Settings
@@ -144,6 +141,25 @@ export default function CompetitionHubPage() {
       if (!res.ok) throw new Error(resData.error || 'Failed to update competition');
       setMessage({ text: 'Competition settings updated successfully!', type: 'success' });
       loadCompetitionData();
+    } catch (err: any) {
+      setMessage({ text: err.message, type: 'error' });
+    }
+  };
+
+  // Handler: Delete Competition
+  const handleDeleteCompetition = async () => {
+    if (
+      !confirm(
+        `Permanently delete "${overviewForm.name}"? All teams, criteria, evaluations, and scores for this competition will be removed.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/competitions/${competitionId}`, { method: 'DELETE' });
+      const resData = await res.json();
+      if (!res.ok) throw new Error(resData.error || 'Failed to delete competition');
+      router.push('/admin/competitions');
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -572,6 +588,26 @@ export default function CompetitionHubPage() {
                 </button>
               </div>
             </form>
+
+            {/* Danger Zone */}
+            <div className="mt-6 pt-5 border-t border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xs font-bold text-rose-700 uppercase tracking-wider">
+                  Danger Zone
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Permanently delete this competition and all of its teams, criteria, and scores.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDeleteCompetition}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-xl text-xs font-bold transition-colors shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Competition
+              </button>
+            </div>
           </div>
         )}
 

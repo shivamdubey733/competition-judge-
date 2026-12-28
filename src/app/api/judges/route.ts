@@ -11,6 +11,7 @@ import {
   UserDoc,
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth-crypto';
+import { isEmailConfigured, sendJudgeCredentialsEmail } from '@/lib/mailer';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -86,6 +87,7 @@ export async function POST(request: Request) {
       organization = '',
       bio = '',
       phone = '',
+      send_email = false,
     } = body;
 
     if (!name || !email || !username) {
@@ -150,11 +152,34 @@ export async function POST(request: Request) {
     batch.set(db.collection(COLLECTIONS.JUDGES).doc(String(newJudgeId)), judgeDoc);
     await batch.commit();
 
+    let emailSent = false;
+    let emailError: string | null = null;
+    if (send_email) {
+      if (!isEmailConfigured()) {
+        emailError = 'SMTP email is not configured.';
+      } else {
+        try {
+          const origin = new URL(request.url).origin;
+          await sendJudgeCredentialsEmail({
+            toEmail: cleanEmail,
+            fullName: String(name).trim(),
+            username: cleanUsername,
+            password: tempPassword,
+            loginUrl: `${origin}/login`,
+            isReset: false,
+          });
+          emailSent = true;
+        } catch (mailErr: any) {
+          emailError = mailErr?.message || 'Failed to send email.';
+        }
+      }
+    }
+
     await logActivity(
       user.id,
       user.full_name,
       'JUDGE_ACCOUNT_CREATED',
-      `Created judge account for "${name}" (Username: ${cleanUsername}, Email: ${cleanEmail})`
+      `Created judge account for "${name}" (Username: ${cleanUsername}, Email: ${cleanEmail}${emailSent ? ', credentials emailed' : ''})`
     );
 
     return NextResponse.json({
@@ -163,7 +188,11 @@ export async function POST(request: Request) {
       userId: newUserId,
       username: cleanUsername,
       tempPassword,
-      message: `Judge account created successfully with temporary password: ${tempPassword}`,
+      emailSent,
+      emailError,
+      message: emailSent
+        ? `Judge account created and login credentials emailed to ${cleanEmail}!`
+        : `Judge account created successfully with temporary password: ${tempPassword}`,
     });
   } catch (error: any) {
     console.error('Create judge error:', error);
@@ -182,7 +211,17 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { judge_id, name, email, organization, bio, phone, is_active, new_password } = body;
+    const {
+      judge_id,
+      name,
+      email,
+      organization,
+      bio,
+      phone,
+      is_active,
+      new_password,
+      send_email = false,
+    } = body;
 
     if (!judge_id) {
       return NextResponse.json({ error: 'Judge ID is required' }, { status: 400 });
@@ -199,6 +238,8 @@ export async function PUT(request: Request) {
     const userRef = db.collection(COLLECTIONS.USERS).doc(String(currentJudge.user_id));
     const now = new Date().toISOString();
 
+    let emailSent = false;
+    let emailError: string | null = null;
     if (name !== undefined || email !== undefined || is_active !== undefined || new_password) {
       const userSnap = await userRef.get();
       if (userSnap.exists) {
@@ -213,6 +254,27 @@ export async function PUT(request: Request) {
           updates.password_hash = hashPassword(String(new_password).trim());
         }
         await userRef.update(updates);
+
+        if (send_email && new_password && String(new_password).trim().length >= 4) {
+          if (!isEmailConfigured()) {
+            emailError = 'SMTP email is not configured.';
+          } else {
+            try {
+              const origin = new URL(request.url).origin;
+              await sendJudgeCredentialsEmail({
+                toEmail: updates.email || currentUser.email,
+                fullName: updates.full_name || currentUser.full_name,
+                username: currentUser.username,
+                password: String(new_password).trim(),
+                loginUrl: `${origin}/login`,
+                isReset: true,
+              });
+              emailSent = true;
+            } catch (mailErr: any) {
+              emailError = mailErr?.message || 'Failed to send reset email.';
+            }
+          }
+        }
       }
     }
 
@@ -233,7 +295,14 @@ export async function PUT(request: Request) {
       `Updated judge profile (ID: ${judge_id})`
     );
 
-    return NextResponse.json({ success: true, message: 'Judge updated successfully' });
+    return NextResponse.json({
+      success: true,
+      emailSent,
+      emailError,
+      message: emailSent
+        ? 'Judge updated and new password emailed successfully.'
+        : 'Judge updated successfully',
+    });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || 'Failed to update judge' }, { status: 500 });
   }

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { AdminSidebar } from '@/components/AdminSidebar';
@@ -9,7 +8,6 @@ import {
   Users2,
   UserPlus,
   Search,
-  Shield,
   CheckCircle2,
   XCircle,
   KeyRound,
@@ -62,6 +60,7 @@ export default function ManageJudgesPage() {
     bio: '',
     phone: '',
     selectedCompetitions: [] as number[],
+    send_email: true,
   });
 
   // Edit Judge Modal
@@ -78,6 +77,7 @@ export default function ManageJudgesPage() {
   // Reset Password Modal
   const [resetModalJudge, setResetModalJudge] = useState<JudgeRecord | null>(null);
   const [newTempPassword, setNewTempPassword] = useState('');
+  const [sendResetEmail, setSendResetEmail] = useState(true);
   const [isCopied, setIsCopied] = useState(false);
 
   // Assign Competitions Modal
@@ -137,6 +137,7 @@ export default function ManageJudgesPage() {
       bio: '',
       phone: '',
       selectedCompetitions: [],
+      send_email: true,
     });
     setIsCreateModalOpen(true);
   };
@@ -165,8 +166,14 @@ export default function ManageJudgesPage() {
         }
       }
 
+      const emailNote = createForm.send_email
+        ? data.emailSent
+          ? ` • Credentials emailed to ${createForm.email}`
+          : ` • Email not sent (${data.emailError || 'SMTP error'})`
+        : '';
+
       setMessage({
-        text: `Judge account created successfully! Username: ${data.username} | Password: ${createForm.password}`,
+        text: `Judge account created! Username: ${data.username} | Password: ${createForm.password}${emailNote}`,
         type: 'success',
       });
       setIsCreateModalOpen(false);
@@ -240,6 +247,7 @@ export default function ManageJudgesPage() {
   const handleOpenResetPassword = (judge: JudgeRecord) => {
     setResetModalJudge(judge);
     setNewTempPassword(generateRandomPassword());
+    setSendResetEmail(true);
     setIsCopied(false);
   };
 
@@ -254,13 +262,21 @@ export default function ManageJudgesPage() {
         body: JSON.stringify({
           judge_id: resetModalJudge.judge_id,
           new_password: newTempPassword,
+          send_email: sendResetEmail,
         }),
       });
 
-      if (!res.ok) throw new Error('Failed to reset password');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to reset password');
+
+      const emailNote = sendResetEmail
+        ? data.emailSent
+          ? ` • Emailed to ${resetModalJudge.email}`
+          : ` • Email not sent (${data.emailError || 'SMTP error'})`
+        : '';
 
       setMessage({
-        text: `Password for ${resetModalJudge.full_name} was reset to: ${newTempPassword}`,
+        text: `Password for ${resetModalJudge.full_name} was reset to: ${newTempPassword}${emailNote}`,
         type: 'success',
       });
       setResetModalJudge(null);
@@ -834,6 +850,16 @@ export default function ManageJudgesPage() {
                   </div>
                 </div>
 
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs font-semibold text-blue-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createForm.send_email}
+                    onChange={(e) => setCreateForm({ ...createForm, send_email: e.target.checked })}
+                    className="rounded border-blue-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+                  />
+                  <span>Send login username &amp; password to the judge&apos;s email automatically</span>
+                </label>
+
                 <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
                   <button
                     type="button"
@@ -1012,6 +1038,16 @@ export default function ManageJudgesPage() {
                     Generate another password
                   </button>
                 </div>
+
+                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs font-semibold text-blue-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sendResetEmail}
+                    onChange={(e) => setSendResetEmail(e.target.checked)}
+                    className="rounded border-blue-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+                  />
+                  <span>Email the new password to {resetModalJudge.email}</span>
+                </label>
 
                 <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
                   <button

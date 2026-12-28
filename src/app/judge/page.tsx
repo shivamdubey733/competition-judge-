@@ -9,7 +9,6 @@ import { StatusBadge } from '@/components/StatusBadge';
 import {
   Scale,
   Trophy,
-  Users2,
   CheckCircle2,
   Clock,
   ArrowRight,
@@ -17,9 +16,7 @@ import {
   MapPin,
   Loader2,
   AlertCircle,
-  Eye,
   RefreshCw,
-  Sparkles,
   ShieldCheck,
 } from 'lucide-react';
 

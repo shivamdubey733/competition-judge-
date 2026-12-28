@@ -7,17 +7,13 @@ import { AdminSidebar } from '@/components/AdminSidebar';
 import {
   History,
   Search,
-  Filter,
   RefreshCw,
   Loader2,
-  Calendar,
   User,
   Trophy,
-  ShieldAlert,
   CheckCircle2,
   Lock,
   Unlock,
-  FileSpreadsheet,
 } from 'lucide-react';
 
 interface ActivityLog {
@@ -77,6 +73,7 @@ export default function ActivityLogsPage() {
     if (user && user.role === 'admin') {
       fetchLogs();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading, router, selectedCompId]);
 
   const filteredLogs = logs.filter((log) => {

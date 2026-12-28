@@ -12,17 +12,12 @@ import {
   Save,
   CheckCircle2,
   Lock,
-  Unlock,
   AlertCircle,
-  HelpCircle,
   MessageSquare,
   ChevronDown,
   ChevronUp,
-  Info,
   Loader2,
   Trophy,
-  RotateCcw,
-  Sparkles,
 } from 'lucide-react';
 
 interface Criterion {
@@ -80,7 +75,6 @@ export default function JudgeEvaluationPage() {
     Record<number, { scores: Record<number, number>; feedback: string }>
   >({});
   const [expandedFeedback, setExpandedFeedback] = useState<Record<number, boolean>>({});
-  const [expandedMembers, setExpandedMembers] = useState<Record<number, boolean>>({});
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState<number | 'all' | null>(null);
@@ -135,6 +129,7 @@ export default function JudgeEvaluationPage() {
     if (user && user.role === 'judge') {
       loadEvaluations();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading, router, competitionId]);
 
   // Handle score change with validation against max marks
@@ -472,7 +467,7 @@ export default function JudgeEvaluationPage() {
                     </td>
                   </tr>
                 ) : (
-                  teams.map((team, idx) => {
+                  teams.map((team) => {
                     const isSubmitted = team.evaluation?.status === 'submitted';
                     const isDraft = team.evaluation?.status === 'draft';
                     const isLocked = isSubmitted || Boolean(competition?.is_finalized);
@@ -480,7 +475,6 @@ export default function JudgeEvaluationPage() {
                     const liveTotal = calculateLiveTotal(team.id);
 
                     const isFeedbackOpen = Boolean(expandedFeedback[team.id]);
-                    const isMembersOpen = Boolean(expandedMembers[team.id]);
 
                     return (
                       <React.Fragment key={team.id}>

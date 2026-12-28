@@ -6,15 +6,9 @@ import { useParams } from 'next/navigation';
 import {
   Trophy,
   ArrowLeft,
-  Calendar,
-  MapPin,
-  CheckCircle2,
   AlertCircle,
   ShieldCheck,
-  Printer,
-  Download,
   Loader2,
-  Users,
   Scale,
 } from 'lucide-react';
 import { Podium } from '@/components/Podium';
