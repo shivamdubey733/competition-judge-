@@ -12,7 +12,9 @@ import {
   PlusCircle,
   HelpCircle,
   Settings,
+  ShieldCheck,
 } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 
 interface AdminSidebarProps {
   onCreateClick?: () => void;
@@ -20,6 +22,8 @@ interface AdminSidebarProps {
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({ onCreateClick }) => {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const isSuperAdmin = Boolean(user && (user.id === 1 || user.is_super_admin));
 
   const navItems = [
     {
@@ -43,6 +47,17 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ onCreateClick }) => 
       icon: Users2,
       exact: false,
     },
+    ...(isSuperAdmin
+      ? [
+          {
+            label: 'Manage Admins',
+            shortLabel: 'Admins',
+            href: '/admin/admins',
+            icon: ShieldCheck,
+            exact: false,
+          },
+        ]
+      : []),
     {
       label: 'Activity Logs',
       shortLabel: 'Logs',
@@ -175,10 +190,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ onCreateClick }) => 
         <div className="bg-slate-800/60 p-3 rounded-xl border border-slate-700/50 text-xs text-slate-400">
           <div className="flex items-center gap-2 mb-1 text-slate-200 font-semibold">
             <HelpCircle className="w-3.5 h-3.5 text-blue-400" />
-            <span>Role-Based Control</span>
+            <span>{isSuperAdmin ? 'Super Admin Access' : 'Event Admin Scope'}</span>
           </div>
           <p className="text-[11px] leading-relaxed text-slate-400">
-            Independent judges cannot view peer marks. Automatic score calculation & tie handling enabled.
+            {isSuperAdmin
+              ? 'You can manage Event Admins and oversee all competitions across the platform.'
+              : 'Your workspace is isolated — you only see and manage competitions and judges you create.'}
           </p>
         </div>
       </aside>

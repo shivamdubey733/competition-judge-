@@ -40,6 +40,7 @@ export default function CompetitionHubPage() {
   const [resultsData, setResultsData] = useState<any>(null);
   const [availableJudges, setAvailableJudges] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [accessDenied, setAccessDenied] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // Team Form State
@@ -84,6 +85,12 @@ export default function CompetitionHubPage() {
         fetch(`/api/competitions/${competitionId}/judges`),
         fetch(`/api/competitions/${competitionId}/results`),
       ]);
+
+      if (res.status === 403) {
+        const errJson = await res.json().catch(() => ({}));
+        setAccessDenied(errJson.error || 'This competition is managed by another administrator.');
+        return;
+      }
 
       if (!res.ok) {
         throw new Error('Failed to load competition');
@@ -327,6 +334,29 @@ export default function CompetitionHubPage() {
       setMessage({ text: err.message, type: 'error' });
     }
   };
+
+  if (accessDenied) {
+    return (
+      <div className="flex-1 flex flex-col md:flex-row bg-slate-50">
+        <AdminSidebar />
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md text-center shadow-xs">
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-3">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-black text-slate-900 mb-1">Access Restricted</h2>
+            <p className="text-xs text-slate-500 mb-5 leading-relaxed">{accessDenied}</p>
+            <Link
+              href="/admin/competitions"
+              className="inline-flex items-center justify-center px-4 py-2 bg-slate-900 hover:bg-blue-600 text-white rounded-xl text-xs font-bold transition-colors"
+            >
+              Back to My Competitions
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   if (isLoading || !data) {
     return (

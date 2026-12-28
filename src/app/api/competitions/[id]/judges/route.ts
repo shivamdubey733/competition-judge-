@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   addActivityToBatch,
   COLLECTIONS,
+  CompetitionDoc,
   compJudgeDocId,
   CompetitionJudgeDoc,
   EvaluationDoc,
@@ -11,18 +12,46 @@ import {
   nextIds,
   UserDoc,
 } from '@/lib/db';
+import { canManageCompetition, canManageJudge } from '@/lib/auth-guards';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
+
+async function verifyCompOwnership(
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
+  competitionId: number
+) {
+  const db = getDb();
+  const compSnap = await db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get();
+  if (!compSnap.exists) return { ok: false as const, status: 404, error: 'Competition not found' };
+  if (!canManageCompetition(user, compSnap.data() as CompetitionDoc)) {
+    return {
+      ok: false as const,
+      status: 403,
+      error: 'Forbidden: You can only manage judges in your own competitions.',
+    };
+  }
+  return { ok: true as const };
+}
 
 export async function GET(
   request: Request,
   { params }: { params: { id: string } }
 ) {
   try {
+    const user = await getCurrentUser();
+    if (!user || user.role !== 'admin') {
+      return NextResponse.json({ error: 'Unauthorized: Admin access required' }, { status: 403 });
+    }
+
     const competitionId = parseInt(params.id, 10);
     if (isNaN(competitionId)) {
       return NextResponse.json({ error: 'Invalid competition ID' }, { status: 400 });
+    }
+
+    const check = await verifyCompOwnership(user, competitionId);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: check.status });
     }
 
     const db = getDb();
@@ -75,7 +104,7 @@ export async function GET(
       .sort((a, b) => a.judge_id - b.judge_id);
 
     const availableJudges = Array.from(judgeById.values())
-      .filter((j) => !assignedIds.has(j.id))
+      .filter((j) => !assignedIds.has(j.id) && canManageJudge(user, j))
       .map((j) => {
         const u = userById.get(j.user_id);
         if (!u || !u.is_active) return null;
@@ -107,6 +136,10 @@ export async function POST(
     }
 
     const competitionId = parseInt(params.id, 10);
+    const check = await verifyCompOwnership(user, competitionId);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: check.status });
+    }
     const body = await request.json();
     const ids: number[] = Array.isArray(body.judge_ids)
       ? body.judge_ids.map(Number).filter(Boolean)
@@ -126,7 +159,8 @@ export async function POST(
 
     const validJudges = judgeSnaps
       .filter((s) => s.exists)
-      .map((s) => s.data() as JudgeDoc);
+      .map((s) => s.data() as JudgeDoc)
+      .filter((j) => canManageJudge(user, j));
 
     if (validJudges.length === 0) {
       return NextResponse.json({ success: true, message: 'No valid judges found to assign' });
@@ -188,6 +222,10 @@ export async function DELETE(
     }
 
     const competitionId = parseInt(params.id, 10);
+    const check = await verifyCompOwnership(user, competitionId);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: check.status });
+    }
     const { searchParams } = new URL(request.url);
     const judgeIdStr = searchParams.get('judge_id');
 

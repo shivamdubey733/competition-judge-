@@ -21,6 +21,7 @@ export interface AuthUser {
   email: string;
   full_name: string;
   role: 'admin' | 'judge';
+  is_super_admin?: boolean;
   judge_id?: number | null;
   organization?: string | null;
   bio?: string | null;
@@ -102,6 +103,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     email: userRow.email,
     full_name: userRow.full_name,
     role: userRow.role,
+    is_super_admin: userRow.role === 'admin' && (userRow.id === 1 || Boolean(userRow.is_super_admin)),
     judge_id,
     organization,
     bio,

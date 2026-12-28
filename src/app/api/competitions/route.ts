@@ -10,7 +10,9 @@ import {
   nextId,
   nextIds,
   TeamDoc,
+  UserDoc,
 } from '@/lib/db';
+import { canManageCompetition, isSuperAdmin } from '@/lib/auth-guards';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +29,10 @@ export async function GET(request: Request) {
     const statusFilter = searchParams.get('status');
 
     const db = getDb();
-    const [compsSnap, teamsSnap, cjSnap, criteriaSnap, evalsSnap] = await Promise.all([
+    const user = await getCurrentUser();
+    const superAdmin = isSuperAdmin(user);
+
+    const [compsSnap, teamsSnap, cjSnap, criteriaSnap, evalsSnap, adminsSnap] = await Promise.all([
       statusFilter && ['Upcoming', 'Active', 'Completed'].includes(statusFilter)
         ? db.collection(COLLECTIONS.COMPETITIONS).where('status', '==', statusFilter).get()
         : db.collection(COLLECTIONS.COMPETITIONS).get(),
@@ -35,7 +40,18 @@ export async function GET(request: Request) {
       db.collection(COLLECTIONS.COMPETITION_JUDGES).get(),
       db.collection(COLLECTIONS.JUDGING_CRITERIA).get(),
       db.collection(COLLECTIONS.EVALUATIONS).get(),
+      superAdmin
+        ? db.collection(COLLECTIONS.USERS).where('role', '==', 'admin').get()
+        : Promise.resolve(null),
     ]);
+
+    const adminNameById = new Map<number, string>();
+    if (adminsSnap) {
+      for (const d of adminsSnap.docs) {
+        const u = d.data() as UserDoc;
+        adminNameById.set(u.id, u.full_name);
+      }
+    }
 
     const teams = teamsSnap.docs.map((d) => d.data() as TeamDoc);
     const cjList = cjSnap.docs.map((d) => d.data() as CompetitionJudgeDoc);
@@ -44,11 +60,21 @@ export async function GET(request: Request) {
 
     const competitions = compsSnap.docs
       .map((d) => d.data() as CompetitionDoc)
+      .filter((c) => {
+        // Logged-in Event Admins only see their own competitions
+        if (user?.role === 'admin' && !superAdmin) {
+          return canManageCompetition(user, c);
+        }
+        return true;
+      })
       .sort((a, b) => (STATUS_ORDER[a.status] || 9) - (STATUS_ORDER[b.status] || 9) || b.id - a.id)
       .map((c) => {
         const compCriteria = criteria.filter((cr) => cr.competition_id === c.id);
+        const ownerId = c.created_by ?? 1;
         return {
           ...c,
+          owner_id: superAdmin ? ownerId : undefined,
+          owner_name: superAdmin ? adminNameById.get(ownerId) || 'Administrator' : undefined,
           team_count: teams.filter((t) => t.competition_id === c.id).length,
           judge_count: cjList.filter((cj) => cj.competition_id === c.id).length,
           criteria_count: compCriteria.length,
@@ -133,6 +159,7 @@ export async function POST(request: Request) {
       max_judges: Number(max_judges) || 5,
       is_results_published: 0,
       is_finalized: 0,
+      created_by: user.id,
       created_at: now,
       updated_at: now,
     };

@@ -199,9 +199,16 @@ export default function CompetitionsManagementPage() {
                     {comp.description || 'No description provided.'}
                   </p>
 
-                  <div className="flex items-center gap-1 text-xs text-slate-600 mb-4 font-medium">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{comp.venue}</span>
+                  <div className="flex items-center gap-2 text-xs text-slate-600 mb-4 font-medium flex-wrap">
+                    <span className="flex items-center gap-1 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{comp.venue}</span>
+                    </span>
+                    {comp.owner_name && (
+                      <span className="ml-auto text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full shrink-0">
+                        by {comp.owner_name}
+                      </span>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 text-center mb-4 bg-slate-50/60 rounded-xl">

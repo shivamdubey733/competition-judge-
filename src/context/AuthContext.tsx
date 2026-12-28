@@ -9,6 +9,7 @@ export interface User {
   email: string;
   full_name: string;
   role: 'admin' | 'judge';
+  is_super_admin?: boolean;
   judge_id?: number | null;
   organization?: string | null;
   bio?: string | null;

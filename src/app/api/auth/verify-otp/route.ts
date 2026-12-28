@@ -91,6 +91,7 @@ export async function POST(request: Request) {
       email: user.email,
       full_name: user.full_name,
       role: user.role,
+      is_super_admin: user.id === 1 || Boolean(user.is_super_admin),
       judge_id: null,
       organization: null,
       bio: null,

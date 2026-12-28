@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
   COLLECTIONS,
+  CompetitionDoc,
   evaluationDocId,
   EvaluationDoc,
   getDb,
@@ -9,6 +10,7 @@ import {
   TeamDoc,
   UserDoc,
 } from '@/lib/db';
+import { canManageCompetition } from '@/lib/auth-guards';
 import { getCurrentUser } from '@/lib/session';
 
 export async function POST(
@@ -26,6 +28,17 @@ export async function POST(
     const { evaluation_id, judge_id, team_id, reason } = body;
 
     const db = getDb();
+    const compSnap = await db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get();
+    if (!compSnap.exists) {
+      return NextResponse.json({ error: 'Competition not found' }, { status: 404 });
+    }
+    if (!canManageCompetition(user, compSnap.data() as CompetitionDoc)) {
+      return NextResponse.json(
+        { error: 'Forbidden: You can only manage your own competitions.' },
+        { status: 403 }
+      );
+    }
+
     let evalRef = null;
     let targetEval: EvaluationDoc | null = null;
 

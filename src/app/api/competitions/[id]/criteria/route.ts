@@ -2,22 +2,46 @@ import { NextResponse } from 'next/server';
 import {
   addActivityToBatch,
   COLLECTIONS,
+  CompetitionDoc,
   deleteWhere,
   getDb,
   JudgingCriterionDoc,
   logActivity,
   nextId,
 } from '@/lib/db';
+import { canManageCompetition } from '@/lib/auth-guards';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
+
+async function verifyCriteriaOwnership(user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>, competitionId: number) {
+  const db = getDb();
+  const compSnap = await db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get();
+  if (!compSnap.exists) return { ok: false as const, status: 404, error: 'Competition not found' };
+  if (!canManageCompetition(user, compSnap.data() as CompetitionDoc)) {
+    return {
+      ok: false as const,
+      status: 403,
+      error: 'Forbidden: You can only manage criteria in your own competitions.',
+    };
+  }
+  return { ok: true as const };
+}
 
 export async function GET(
   request: Request,
   { params }: { params: { id: string } }
 ) {
   try {
+    const user = await getCurrentUser();
+    if (!user || user.role !== 'admin') {
+      return NextResponse.json({ error: 'Unauthorized: Admin access required' }, { status: 403 });
+    }
     const competitionId = parseInt(params.id, 10);
+    const check = await verifyCriteriaOwnership(user, competitionId);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: check.status });
+    }
     const db = getDb();
 
     const snap = await db
@@ -48,6 +72,10 @@ export async function POST(
     }
 
     const competitionId = parseInt(params.id, 10);
+    const check = await verifyCriteriaOwnership(user, competitionId);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: check.status });
+    }
     const body = await request.json();
     const { name, description, max_marks, order_index = 0 } = body;
 
@@ -109,6 +137,10 @@ export async function PUT(
     }
 
     const competitionId = parseInt(params.id, 10);
+    const check = await verifyCriteriaOwnership(user, competitionId);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: check.status });
+    }
     const body = await request.json();
     const { criterion_id, name, description, max_marks, order_index } = body;
 
@@ -158,6 +190,10 @@ export async function DELETE(
     }
 
     const competitionId = parseInt(params.id, 10);
+    const check = await verifyCriteriaOwnership(user, competitionId);
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error }, { status: check.status });
+    }
     const { searchParams } = new URL(request.url);
     const criterionIdStr = searchParams.get('criterion_id');
 

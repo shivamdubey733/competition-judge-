@@ -12,6 +12,7 @@ import {
   UserDoc,
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth-crypto';
+import { canManageJudge } from '@/lib/auth-guards';
 import { isEmailConfigured, sendJudgeCredentialsEmail } from '@/lib/mailer';
 import { getCurrentUser } from '@/lib/session';
 
@@ -43,6 +44,7 @@ export async function GET() {
 
     const judges = judgesSnap.docs
       .map((d) => d.data() as JudgeDoc)
+      .filter((j) => canManageJudge(user, j))
       .map((j) => {
         const u = userMap.get(j.user_id);
         if (!u) return null;
@@ -145,6 +147,7 @@ export async function POST(request: Request) {
       bio: bio ? String(bio).trim() : '',
       organization: organization ? String(organization).trim() : 'Independent Judge',
       phone: phone ? String(phone).trim() : '',
+      created_by: user.id,
       created_at: now,
       updated_at: now,
     };
@@ -240,6 +243,12 @@ export async function PUT(request: Request) {
     }
 
     const currentJudge = judgeSnap.data() as JudgeDoc;
+    if (!canManageJudge(user, currentJudge)) {
+      return NextResponse.json(
+        { error: 'Forbidden: You can only edit judges created by your account.' },
+        { status: 403 }
+      );
+    }
     const userRef = db.collection(COLLECTIONS.USERS).doc(String(currentJudge.user_id));
     const now = new Date().toISOString();
 
@@ -335,6 +344,12 @@ export async function DELETE(request: Request) {
     }
 
     const judge = judgeSnap.data() as JudgeDoc;
+    if (!canManageJudge(user, judge)) {
+      return NextResponse.json(
+        { error: 'Forbidden: You can only delete judges created by your account.' },
+        { status: 403 }
+      );
+    }
     const userSnap = await db.collection(COLLECTIONS.USERS).doc(String(judge.user_id)).get();
     const userDoc = userSnap.exists ? (userSnap.data() as UserDoc) : null;
 

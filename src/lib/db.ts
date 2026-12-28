@@ -24,6 +24,7 @@ export interface UserDoc {
   password_hash: string;
   full_name: string;
   role: 'admin' | 'judge';
+  is_super_admin?: number;
   is_active: number;
   created_at: string;
   updated_at: string;
@@ -40,6 +41,7 @@ export interface CompetitionDoc {
   max_judges: number;
   is_results_published: number;
   is_finalized: number;
+  created_by?: number;
   created_at: string;
   updated_at: string;
 }
@@ -61,6 +63,7 @@ export interface JudgeDoc {
   bio: string;
   organization: string;
   phone: string;
+  created_by?: number;
   created_at: string;
   updated_at: string;
 }
@@ -285,6 +288,7 @@ export async function seedDatabase(resetFirst = false): Promise<void> {
     password_hash: hashPassword(adminPassword),
     full_name: 'Administrator',
     role: 'admin',
+    is_super_admin: 1,
     is_active: 1,
     created_at: now,
     updated_at: now,

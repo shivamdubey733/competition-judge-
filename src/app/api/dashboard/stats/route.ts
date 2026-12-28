@@ -6,9 +6,11 @@ import {
   CompetitionJudgeDoc,
   EvaluationDoc,
   getDb,
+  JudgeDoc,
   JudgingCriterionDoc,
   TeamDoc,
 } from '@/lib/db';
+import { canManageCompetition, canManageJudge, isSuperAdmin } from '@/lib/auth-guards';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -38,15 +40,35 @@ export async function GET() {
         db.collection(COLLECTIONS.ACTIVITY_LOGS).get(),
       ]);
 
-    const comps = compsSnap.docs.map((d) => d.data() as CompetitionDoc);
-    const teams = teamsSnap.docs.map((d) => d.data() as TeamDoc);
-    const cjList = cjSnap.docs.map((d) => d.data() as CompetitionJudgeDoc);
-    const criteria = criteriaSnap.docs.map((d) => d.data() as JudgingCriterionDoc);
-    const evals = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
+    const allComps = compsSnap.docs.map((d) => d.data() as CompetitionDoc);
+    const comps = allComps.filter((c) => canManageCompetition(user, c));
+    const allowedCompIds = new Set(comps.map((c) => c.id));
+
+    const allJudges = judgesSnap.docs.map((d) => d.data() as JudgeDoc);
+    const visibleJudges = allJudges.filter((j) => canManageJudge(user, j));
+
+    const teams = teamsSnap.docs
+      .map((d) => d.data() as TeamDoc)
+      .filter((t) => allowedCompIds.has(t.competition_id));
+    const cjList = cjSnap.docs
+      .map((d) => d.data() as CompetitionJudgeDoc)
+      .filter((cj) => allowedCompIds.has(cj.competition_id));
+    const criteria = criteriaSnap.docs
+      .map((d) => d.data() as JudgingCriterionDoc)
+      .filter((cr) => allowedCompIds.has(cr.competition_id));
+    const evals = evalsSnap.docs
+      .map((d) => d.data() as EvaluationDoc)
+      .filter((e) => allowedCompIds.has(e.competition_id));
     const submittedEvals = evals.filter((e) => e.status === 'submitted');
 
+    const superAdmin = isSuperAdmin(user);
     const recentActivities = logsSnap.docs
       .map((d) => d.data() as ActivityLogDoc)
+      .filter((log) => {
+        if (superAdmin) return true;
+        if (log.competition_id) return allowedCompIds.has(log.competition_id);
+        return log.user_id === user.id;
+      })
       .sort((a, b) => b.id - a.id)
       .slice(0, 10);
 
@@ -74,7 +96,7 @@ export async function GET() {
         completedCompetitions: comps.filter((c) => c.status === 'Completed').length,
         upcomingCompetitions: comps.filter((c) => c.status === 'Upcoming').length,
         totalTeams: teams.length,
-        totalJudges: judgesSnap.size,
+        totalJudges: visibleJudges.length,
         submittedEvaluations: submittedEvals.length,
       },
       recentActivities,

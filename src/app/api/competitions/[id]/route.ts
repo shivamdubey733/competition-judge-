@@ -13,6 +13,7 @@ import {
   TeamMemberDoc,
   UserDoc,
 } from '@/lib/db';
+import { canManageCompetition } from '@/lib/auth-guards';
 import { getCurrentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,11 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
+    const user = await getCurrentUser();
+    if (!user || user.role !== 'admin') {
+      return NextResponse.json({ error: 'Unauthorized: Admin access required' }, { status: 403 });
+    }
+
     const competitionId = parseInt(params.id, 10);
     if (isNaN(competitionId)) {
       return NextResponse.json({ error: 'Invalid competition ID' }, { status: 400 });
@@ -41,6 +47,12 @@ export async function GET(
     }
 
     const comp = compSnap.data() as CompetitionDoc;
+    if (!canManageCompetition(user, comp)) {
+      return NextResponse.json(
+        { error: 'Forbidden: This competition is managed by another administrator.' },
+        { status: 403 }
+      );
+    }
     const rawTeams = teamsSnap.docs
       .map((d) => d.data() as TeamDoc)
       .sort((a, b) => a.id - b.id);
@@ -171,6 +183,12 @@ export async function PUT(
     }
 
     const existing = existingSnap.data() as CompetitionDoc;
+    if (!canManageCompetition(user, existing)) {
+      return NextResponse.json(
+        { error: 'Forbidden: You can only modify your own competitions.' },
+        { status: 403 }
+      );
+    }
     const name = body.name !== undefined ? String(body.name).trim() : existing.name;
     const description =
       body.description !== undefined ? String(body.description).trim() : existing.description;
@@ -243,6 +261,12 @@ export async function DELETE(
     }
 
     const existing = existingSnap.data() as CompetitionDoc;
+    if (!canManageCompetition(user, existing)) {
+      return NextResponse.json(
+        { error: 'Forbidden: You can only delete your own competitions.' },
+        { status: 403 }
+      );
+    }
 
     // Cascade delete related docs
     const [deletedTeamIds, deletedEvalIds] = await Promise.all([
