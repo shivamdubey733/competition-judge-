@@ -57,7 +57,10 @@ export async function GET(
       })),
     };
 
-    return NextResponse.json({ leaderboard: publicResults });
+    return NextResponse.json(
+      { leaderboard: publicResults },
+      { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' } }
+    );
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to fetch public leaderboard' },

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  addActivityToBatch,
   COLLECTIONS,
   compJudgeDocId,
   CompetitionDoc,
@@ -9,7 +10,6 @@ import {
   EvaluationScoreDoc,
   getDb,
   JudgingCriterionDoc,
-  logActivity,
   nextId,
   TeamDoc,
 } from '@/lib/db';
@@ -71,13 +71,17 @@ export async function GET(request: Request) {
     const judgeEvaluations = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
     const evalIds = judgeEvaluations.map((e) => e.id);
 
+    // Fetch evaluation scores in parallel (chunked for Firestore 'in' query limit of 30)
     const scoresByEval: Record<number, Record<number, number>> = {};
+    const scorePromises: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
     for (let i = 0; i < evalIds.length; i += 30) {
       const chunk = evalIds.slice(i, i + 30);
-      const scSnap = await db
-        .collection(COLLECTIONS.EVALUATION_SCORES)
-        .where('evaluation_id', 'in', chunk)
-        .get();
+      scorePromises.push(
+        db.collection(COLLECTIONS.EVALUATION_SCORES).where('evaluation_id', 'in', chunk).get()
+      );
+    }
+    const scoreSnaps = await Promise.all(scorePromises);
+    for (const scSnap of scoreSnaps) {
       for (const d of scSnap.docs) {
         const s = d.data() as EvaluationScoreDoc;
         if (!scoresByEval[s.evaluation_id]) scoresByEval[s.evaluation_id] = {};
@@ -150,11 +154,18 @@ export async function POST(request: Request) {
 
     const db = getDb();
 
-    // 1. Verify judge assignment
-    const assignmentSnap = await db
-      .collection(COLLECTIONS.COMPETITION_JUDGES)
-      .doc(compJudgeDocId(competitionId, user.judge_id))
-      .get();
+    const evalRef = db
+      .collection(COLLECTIONS.EVALUATIONS)
+      .doc(evaluationDocId(competitionId, teamId, user.judge_id));
+
+    // Fetch all validation records in parallel
+    const [assignmentSnap, compSnap, existingSnap, criteriaSnap, teamSnap] = await Promise.all([
+      db.collection(COLLECTIONS.COMPETITION_JUDGES).doc(compJudgeDocId(competitionId, user.judge_id)).get(),
+      db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
+      evalRef.get(),
+      db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.TEAMS).doc(String(teamId)).get(),
+    ]);
 
     if (!assignmentSnap.exists) {
       return NextResponse.json(
@@ -163,8 +174,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Verify competition status & locking
-    const compSnap = await db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get();
     if (!compSnap.exists) {
       return NextResponse.json({ error: 'Competition not found' }, { status: 404 });
     }
@@ -177,11 +186,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Verify existing evaluation state
-    const evalRef = db
-      .collection(COLLECTIONS.EVALUATIONS)
-      .doc(evaluationDocId(competitionId, teamId, user.judge_id));
-    const existingSnap = await evalRef.get();
     const existingEval = existingSnap.exists ? (existingSnap.data() as EvaluationDoc) : null;
 
     if (existingEval && existingEval.status === 'submitted') {
@@ -194,11 +198,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 4. Validate criteria & marks
-    const criteriaSnap = await db
-      .collection(COLLECTIONS.JUDGING_CRITERIA)
-      .where('competition_id', '==', competitionId)
-      .get();
     const criteria = criteriaSnap.docs.map((d) => d.data() as JudgingCriterionDoc);
 
     let calculatedTotal = 0;
@@ -231,7 +230,10 @@ export async function POST(request: Request) {
     const newStatus: 'draft' | 'submitted' = action === 'submit' ? 'submitted' : 'draft';
     const now = new Date().toISOString();
     const submittedAt = action === 'submit' ? now : existingEval?.submitted_at || null;
-    const evaluationId = existingEval ? existingEval.id : await nextId(COLLECTIONS.EVALUATIONS);
+    const [evaluationId, logId] = await Promise.all([
+      existingEval ? Promise.resolve(existingEval.id) : nextId(COLLECTIONS.EVALUATIONS),
+      nextId(COLLECTIONS.ACTIVITY_LOGS),
+    ]);
 
     const evalDoc: EvaluationDoc = {
       id: evaluationId,
@@ -245,6 +247,8 @@ export async function POST(request: Request) {
       updated_at: now,
     };
 
+    const teamName = teamSnap.exists ? (teamSnap.data() as TeamDoc).name : `Team #${teamId}`;
+
     const batch = db.batch();
     batch.set(evalRef, evalDoc);
     for (const sc of cleanScores) {
@@ -257,18 +261,16 @@ export async function POST(request: Request) {
         score: sc.score,
       });
     }
-    await batch.commit();
-
-    const teamSnap = await db.collection(COLLECTIONS.TEAMS).doc(String(teamId)).get();
-    const teamName = teamSnap.exists ? (teamSnap.data() as TeamDoc).name : `Team #${teamId}`;
-
-    await logActivity(
+    addActivityToBatch(
+      batch,
+      logId,
       user.id,
       user.full_name,
       action === 'submit' ? 'EVALUATION_SUBMITTED' : 'EVALUATION_DRAFT_SAVED',
       `${action === 'submit' ? 'Submitted final evaluation' : 'Saved draft evaluation'} for team "${teamName}" with total score ${calculatedTotal}`,
       competitionId
     );
+    await batch.commit();
 
     return NextResponse.json({
       success: true,

@@ -1,4 +1,4 @@
-import { Firestore } from 'firebase-admin/firestore';
+import { Firestore, WriteBatch } from 'firebase-admin/firestore';
 import { getAdminDb } from './firebase-admin';
 import { hashPassword } from './auth-crypto';
 
@@ -127,15 +127,49 @@ export function getDb(): Firestore {
  * Generates an atomic auto-increment integer ID for a Firestore collection.
  */
 export async function nextId(counterName: string): Promise<number> {
+  const [id] = await nextIds(counterName, 1);
+  return id;
+}
+
+/**
+ * Reserves `count` contiguous atomic auto-increment integer IDs in a single transaction.
+ */
+export async function nextIds(counterName: string, count: number): Promise<number[]> {
+  if (count <= 0) return [];
   const db = getDb();
   const ref = db.collection(COLLECTIONS.COUNTERS).doc(counterName);
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const current = snap.exists ? Number(snap.data()?.value || 0) : 0;
-    const next = current + 1;
-    tx.set(ref, { value: next }, { merge: true });
-    return next;
+    const end = current + count;
+    tx.set(ref, { value: end }, { merge: true });
+    return Array.from({ length: count }, (_, i) => current + i + 1);
   });
+}
+
+/**
+ * Stages an activity log document in an existing Firestore WriteBatch to avoid extra round-trips.
+ */
+export function addActivityToBatch(
+  batch: WriteBatch,
+  logId: number,
+  userId: number | null,
+  userName: string,
+  action: string,
+  details: string,
+  competitionId: number | null = null
+): void {
+  const db = getDb();
+  const doc: ActivityLogDoc = {
+    id: logId,
+    user_id: userId,
+    user_name: userName,
+    action,
+    details,
+    competition_id: competitionId,
+    created_at: new Date().toISOString(),
+  };
+  batch.set(db.collection(COLLECTIONS.ACTIVITY_LOGS).doc(String(logId)), doc);
 }
 
 /**

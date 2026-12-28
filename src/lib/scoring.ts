@@ -68,22 +68,61 @@ export async function calculateCompetitionResults(
   const db = getDb();
 
   // Fetch core competition docs in parallel
-  const [compSnap, criteriaSnap, cjSnap, teamsSnap, evalsSnap, judgesSnap, usersSnap] =
-    await Promise.all([
-      db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
-      db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
-      db.collection(COLLECTIONS.COMPETITION_JUDGES).where('competition_id', '==', competitionId).get(),
-      db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
-      db.collection(COLLECTIONS.EVALUATIONS).where('competition_id', '==', competitionId).get(),
-      db.collection(COLLECTIONS.JUDGES).get(),
-      db.collection(COLLECTIONS.USERS).get(),
-    ]);
+  const [compSnap, criteriaSnap, cjSnap, teamsSnap, evalsSnap] = await Promise.all([
+    db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
+    db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
+    db.collection(COLLECTIONS.COMPETITION_JUDGES).where('competition_id', '==', competitionId).get(),
+    db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
+    db.collection(COLLECTIONS.EVALUATIONS).where('competition_id', '==', competitionId).get(),
+  ]);
 
   if (!compSnap.exists) {
     throw new Error('Competition not found');
   }
 
   const comp = compSnap.data() as CompetitionDoc;
+  const cjList = cjSnap.docs.map((d) => d.data() as CompetitionJudgeDoc);
+  const evaluations = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
+  const evalIds = Array.from(new Set(evaluations.map((e) => e.id)));
+
+  // Fetch only assigned judge docs + chunked evaluation scores in parallel
+  const assignedJudgeIds = Array.from(new Set(cjList.map((cj) => cj.judge_id)));
+  const judgeRefs = assignedJudgeIds.map((jid) =>
+    db.collection(COLLECTIONS.JUDGES).doc(String(jid))
+  );
+  const scorePromises: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+  for (let i = 0; i < evalIds.length; i += 30) {
+    const chunk = evalIds.slice(i, i + 30);
+    scorePromises.push(
+      db.collection(COLLECTIONS.EVALUATION_SCORES).where('evaluation_id', 'in', chunk).get()
+    );
+  }
+
+  const [judgeDocs, scoreSnaps] = await Promise.all([
+    judgeRefs.length > 0 ? db.getAll(...judgeRefs) : Promise.resolve([]),
+    Promise.all(scorePromises),
+  ]);
+
+  const judgeById = new Map<number, JudgeDoc>();
+  const userIds = new Set<number>();
+  for (const d of judgeDocs) {
+    if (!d.exists) continue;
+    const j = d.data() as JudgeDoc;
+    judgeById.set(j.id, j);
+    userIds.add(j.user_id);
+  }
+
+  const userRefs = Array.from(userIds).map((uid) =>
+    db.collection(COLLECTIONS.USERS).doc(String(uid))
+  );
+  const userDocs = userRefs.length > 0 ? await db.getAll(...userRefs) : [];
+
+  const userById = new Map<number, UserDoc>();
+  for (const d of userDocs) {
+    if (!d.exists) continue;
+    const u = d.data() as UserDoc;
+    userById.set(u.id, u);
+  }
 
   const criteria = criteriaSnap.docs
     .map((d) => d.data() as JudgingCriterionDoc)
@@ -91,20 +130,7 @@ export async function calculateCompetitionResults(
 
   const maxPossiblePerJudge = criteria.reduce((sum, c) => sum + Number(c.max_marks), 0);
 
-  const judgeById = new Map<number, JudgeDoc>();
-  for (const d of judgesSnap.docs) {
-    const j = d.data() as JudgeDoc;
-    judgeById.set(j.id, j);
-  }
-
-  const userById = new Map<number, UserDoc>();
-  for (const d of usersSnap.docs) {
-    const u = d.data() as UserDoc;
-    userById.set(u.id, u);
-  }
-
-  const assignedJudges = cjSnap.docs
-    .map((d) => d.data() as CompetitionJudgeDoc)
+  const assignedJudges = cjList
     .map((cj) => {
       const judge = judgeById.get(cj.judge_id);
       const user = judge ? userById.get(judge.user_id) : undefined;
@@ -122,18 +148,8 @@ export async function calculateCompetitionResults(
     .map((d) => d.data() as TeamDoc)
     .sort((a, b) => a.id - b.id);
 
-  const evaluations = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
-  const evalIdSet = new Set(evaluations.map((e) => e.id));
-
-  // Fetch evaluation scores (chunked for Firestore 'in' query limit of 30)
   const scoresByEval: Record<number, Record<number, number>> = {};
-  const evalIds = Array.from(evalIdSet);
-  for (let i = 0; i < evalIds.length; i += 30) {
-    const chunk = evalIds.slice(i, i + 30);
-    const scSnap = await db
-      .collection(COLLECTIONS.EVALUATION_SCORES)
-      .where('evaluation_id', 'in', chunk)
-      .get();
+  for (const scSnap of scoreSnaps) {
     for (const d of scSnap.docs) {
       const s = d.data() as EvaluationScoreDoc;
       if (!scoresByEval[s.evaluation_id]) {

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  addActivityToBatch,
   COLLECTIONS,
   deleteWhere,
   getDb,
@@ -58,7 +59,10 @@ export async function POST(
     }
 
     const db = getDb();
-    const critId = await nextId(COLLECTIONS.JUDGING_CRITERIA);
+    const [critId, logId] = await Promise.all([
+      nextId(COLLECTIONS.JUDGING_CRITERIA),
+      nextId(COLLECTIONS.ACTIVITY_LOGS),
+    ]);
     const now = new Date().toISOString();
 
     const doc: JudgingCriterionDoc = {
@@ -71,15 +75,18 @@ export async function POST(
       created_at: now,
     };
 
-    await db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(critId)).set(doc);
-
-    await logActivity(
+    const batch = db.batch();
+    batch.set(db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(critId)), doc);
+    addActivityToBatch(
+      batch,
+      logId,
       user.id,
       user.full_name,
       'CRITERION_ADDED',
       `Added judging criterion "${name}" (Max: ${max_marks} marks)`,
       competitionId
     );
+    await batch.commit();
 
     return NextResponse.json({
       success: true,

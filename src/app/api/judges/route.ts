@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  addActivityToBatch,
   COLLECTIONS,
   CompetitionJudgeDoc,
   deleteWhere,
@@ -120,9 +121,10 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const passwordHash = hashPassword(tempPassword);
-    const [newUserId, newJudgeId] = await Promise.all([
+    const [newUserId, newJudgeId, logId] = await Promise.all([
       nextId(COLLECTIONS.USERS),
       nextId(COLLECTIONS.JUDGES),
+      nextId(COLLECTIONS.ACTIVITY_LOGS),
     ]);
 
     const userDoc: UserDoc = {
@@ -147,40 +149,43 @@ export async function POST(request: Request) {
       updated_at: now,
     };
 
-    const batch = db.batch();
-    batch.set(db.collection(COLLECTIONS.USERS).doc(String(newUserId)), userDoc);
-    batch.set(db.collection(COLLECTIONS.JUDGES).doc(String(newJudgeId)), judgeDoc);
-    await batch.commit();
+    const userWriteBatch = db.batch();
+    userWriteBatch.set(db.collection(COLLECTIONS.USERS).doc(String(newUserId)), userDoc);
+    userWriteBatch.set(db.collection(COLLECTIONS.JUDGES).doc(String(newJudgeId)), judgeDoc);
 
+    // Commit user, judge, and activity log together in one batch
     let emailSent = false;
     let emailError: string | null = null;
-    if (send_email) {
-      if (!isEmailConfigured()) {
-        emailError = 'SMTP email is not configured.';
-      } else {
-        try {
-          const origin = new URL(request.url).origin;
-          await sendJudgeCredentialsEmail({
-            toEmail: cleanEmail,
-            fullName: String(name).trim(),
-            username: cleanUsername,
-            password: tempPassword,
-            loginUrl: `${origin}/login`,
-            isReset: false,
-          });
-          emailSent = true;
-        } catch (mailErr: any) {
-          emailError = mailErr?.message || 'Failed to send email.';
-        }
-      }
+    if (send_email && !isEmailConfigured()) {
+      emailError = 'SMTP email is not configured.';
     }
 
-    await logActivity(
+    addActivityToBatch(
+      userWriteBatch,
+      logId,
       user.id,
       user.full_name,
       'JUDGE_ACCOUNT_CREATED',
-      `Created judge account for "${name}" (Username: ${cleanUsername}, Email: ${cleanEmail}${emailSent ? ', credentials emailed' : ''})`
+      `Created judge account for "${name}" (Username: ${cleanUsername}, Email: ${cleanEmail})`
     );
+    await userWriteBatch.commit();
+
+    if (send_email && isEmailConfigured()) {
+      try {
+        const origin = new URL(request.url).origin;
+        await sendJudgeCredentialsEmail({
+          toEmail: cleanEmail,
+          fullName: String(name).trim(),
+          username: cleanUsername,
+          password: tempPassword,
+          loginUrl: `${origin}/login`,
+          isReset: false,
+        });
+        emailSent = true;
+      } catch (mailErr: any) {
+        emailError = mailErr?.message || 'Failed to send email.';
+      }
+    }
 
     return NextResponse.json({
       success: true,

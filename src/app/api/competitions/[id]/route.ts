@@ -28,52 +28,80 @@ export async function GET(
     }
 
     const db = getDb();
-    const [compSnap, teamsSnap, membersSnap, criteriaSnap, cjSnap, judgesSnap, usersSnap, evalsSnap] =
-      await Promise.all([
-        db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
-        db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
-        db.collection(COLLECTIONS.TEAM_MEMBERS).get(),
-        db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
-        db.collection(COLLECTIONS.COMPETITION_JUDGES).where('competition_id', '==', competitionId).get(),
-        db.collection(COLLECTIONS.JUDGES).get(),
-        db.collection(COLLECTIONS.USERS).get(),
-        db.collection(COLLECTIONS.EVALUATIONS).where('competition_id', '==', competitionId).get(),
-      ]);
+    const [compSnap, teamsSnap, criteriaSnap, cjSnap, evalsSnap] = await Promise.all([
+      db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
+      db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.COMPETITION_JUDGES).where('competition_id', '==', competitionId).get(),
+      db.collection(COLLECTIONS.EVALUATIONS).where('competition_id', '==', competitionId).get(),
+    ]);
 
     if (!compSnap.exists) {
       return NextResponse.json({ error: 'Competition not found' }, { status: 404 });
     }
 
     const comp = compSnap.data() as CompetitionDoc;
-    const allMembers = membersSnap.docs.map((d) => d.data() as TeamMemberDoc);
-    const evals = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
-
-    const teams = teamsSnap.docs
+    const rawTeams = teamsSnap.docs
       .map((d) => d.data() as TeamDoc)
-      .sort((a, b) => a.id - b.id)
-      .map((t) => ({
-        ...t,
-        members_count: allMembers.filter((m) => m.team_id === t.id).length,
-      }));
+      .sort((a, b) => a.id - b.id);
+    const evals = evalsSnap.docs.map((d) => d.data() as EvaluationDoc);
+    const cjList = cjSnap.docs.map((d) => d.data() as CompetitionJudgeDoc);
+
+    // Targeted fetch for only this competition's team members and assigned judges
+    const teamIds = rawTeams.map((t) => t.id);
+    const memberPromises: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+    for (let i = 0; i < teamIds.length; i += 30) {
+      const chunk = teamIds.slice(i, i + 30);
+      memberPromises.push(
+        db.collection(COLLECTIONS.TEAM_MEMBERS).where('team_id', 'in', chunk).get()
+      );
+    }
+
+    const assignedJudgeIds = Array.from(new Set(cjList.map((cj) => cj.judge_id)));
+    const judgeRefs = assignedJudgeIds.map((jid) =>
+      db.collection(COLLECTIONS.JUDGES).doc(String(jid))
+    );
+
+    const [memberSnaps, judgeDocs] = await Promise.all([
+      Promise.all(memberPromises),
+      judgeRefs.length > 0 ? db.getAll(...judgeRefs) : Promise.resolve([]),
+    ]);
+
+    const allMembers = memberSnaps.flatMap((s) =>
+      s.docs.map((d) => d.data() as TeamMemberDoc)
+    );
+
+    const teams = rawTeams.map((t) => ({
+      ...t,
+      members_count: allMembers.filter((m) => m.team_id === t.id).length,
+    }));
 
     const criteria = criteriaSnap.docs
       .map((d) => d.data() as JudgingCriterionDoc)
       .sort((a, b) => a.order_index - b.order_index || a.id - b.id);
 
     const judgeById = new Map<number, JudgeDoc>();
-    for (const d of judgesSnap.docs) {
+    const userIds = new Set<number>();
+    for (const d of judgeDocs) {
+      if (!d.exists) continue;
       const j = d.data() as JudgeDoc;
       judgeById.set(j.id, j);
+      userIds.add(j.user_id);
     }
 
+    const userRefs = Array.from(userIds).map((uid) =>
+      db.collection(COLLECTIONS.USERS).doc(String(uid))
+    );
+    const userDocs = userRefs.length > 0 ? await db.getAll(...userRefs) : [];
+
     const userById = new Map<number, UserDoc>();
-    for (const d of usersSnap.docs) {
+    for (const d of userDocs) {
+      if (!d.exists) continue;
       const u = d.data() as UserDoc;
       userById.set(u.id, u);
     }
 
-    const judges = cjSnap.docs
-      .map((d) => d.data() as CompetitionJudgeDoc)
+    const judges = cjList
       .map((cj) => {
         const j = judgeById.get(cj.judge_id);
         const u = j ? userById.get(j.user_id) : undefined;

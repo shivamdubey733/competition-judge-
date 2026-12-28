@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
+  addActivityToBatch,
   COLLECTIONS,
   compJudgeDocId,
   CompetitionJudgeDoc,
@@ -7,6 +8,7 @@ import {
   getDb,
   JudgeDoc,
   logActivity,
+  nextIds,
   UserDoc,
 } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
@@ -118,31 +120,56 @@ export async function POST(
 
     const db = getDb();
     const now = new Date().toISOString();
+    const uniqueIds = Array.from(new Set(ids));
+    const judgeRefs = uniqueIds.map((jid) => db.collection(COLLECTIONS.JUDGES).doc(String(jid)));
+    const judgeSnaps = judgeRefs.length > 0 ? await db.getAll(...judgeRefs) : [];
 
-    for (const judgeId of ids) {
-      const judgeSnap = await db.collection(COLLECTIONS.JUDGES).doc(String(judgeId)).get();
-      if (!judgeSnap.exists) continue;
-      const judge = judgeSnap.data() as JudgeDoc;
-      const uSnap = await db.collection(COLLECTIONS.USERS).doc(String(judge.user_id)).get();
-      const judgeName = uSnap.exists ? (uSnap.data() as UserDoc).full_name : `Judge #${judgeId}`;
+    const validJudges = judgeSnaps
+      .filter((s) => s.exists)
+      .map((s) => s.data() as JudgeDoc);
 
-      await db
-        .collection(COLLECTIONS.COMPETITION_JUDGES)
-        .doc(compJudgeDocId(competitionId, judgeId))
-        .set({
+    if (validJudges.length === 0) {
+      return NextResponse.json({ success: true, message: 'No valid judges found to assign' });
+    }
+
+    const userRefs = Array.from(new Set(validJudges.map((j) => j.user_id))).map((uid) =>
+      db.collection(COLLECTIONS.USERS).doc(String(uid))
+    );
+    const [userSnaps, logIds] = await Promise.all([
+      userRefs.length > 0 ? db.getAll(...userRefs) : Promise.resolve([]),
+      nextIds(COLLECTIONS.ACTIVITY_LOGS, validJudges.length),
+    ]);
+
+    const userNameById = new Map<number, string>();
+    for (const s of userSnaps) {
+      if (s.exists) {
+        const u = s.data() as UserDoc;
+        userNameById.set(u.id, u.full_name);
+      }
+    }
+
+    const batch = db.batch();
+    validJudges.forEach((judge, idx) => {
+      const judgeName = userNameById.get(judge.user_id) || `Judge #${judge.id}`;
+      batch.set(
+        db.collection(COLLECTIONS.COMPETITION_JUDGES).doc(compJudgeDocId(competitionId, judge.id)),
+        {
           competition_id: competitionId,
-          judge_id: judgeId,
+          judge_id: judge.id,
           assigned_at: now,
-        });
-
-      await logActivity(
+        }
+      );
+      addActivityToBatch(
+        batch,
+        logIds[idx],
         user.id,
         user.full_name,
         'JUDGE_ASSIGNED',
         `Assigned judge "${judgeName}" to competition`,
         competitionId
       );
-    }
+    });
+    await batch.commit();
 
     return NextResponse.json({ success: true, message: 'Judge assigned successfully' });
   } catch (error: any) {

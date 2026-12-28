@@ -76,16 +76,26 @@ export default function CompetitionHubPage() {
     is_finalized: false,
   });
 
-  const loadCompetitionData = async () => {
+  const loadCompetitionData = async (silent = false) => {
     try {
-      setIsLoading(true);
-      const res = await fetch(`/api/competitions/${competitionId}`);
+      if (!silent) setIsLoading(true);
+      const [res, jRes, rRes] = await Promise.all([
+        fetch(`/api/competitions/${competitionId}`),
+        fetch(`/api/competitions/${competitionId}/judges`),
+        fetch(`/api/competitions/${competitionId}/results`),
+      ]);
+
       if (!res.ok) {
         throw new Error('Failed to load competition');
       }
-      const json = await res.json();
-      setData(json);
 
+      const [json, jJson, rJson] = await Promise.all([
+        res.json(),
+        jRes.ok ? jRes.json() : Promise.resolve({ availableJudges: [] }),
+        rRes.ok ? rRes.json() : Promise.resolve({ results: null }),
+      ]);
+
+      setData(json);
       setOverviewForm({
         name: json.competition.name,
         description: json.competition.description || '',
@@ -97,22 +107,12 @@ export default function CompetitionHubPage() {
         is_results_published: json.competition.is_results_published,
         is_finalized: json.competition.is_finalized,
       });
-
-      // Load available judges
-      const jRes = await fetch(`/api/competitions/${competitionId}/judges`);
-      const jJson = await jRes.json();
       setAvailableJudges(jJson.availableJudges || []);
-
-      // Load scoring results matrix
-      const rRes = await fetch(`/api/competitions/${competitionId}/results`);
-      if (rRes.ok) {
-        const rJson = await rRes.json();
-        setResultsData(rJson.results || null);
-      }
+      setResultsData(rJson.results || null);
     } catch (e: any) {
       setMessage({ text: e.message || 'Error loading details', type: 'error' });
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -140,7 +140,7 @@ export default function CompetitionHubPage() {
       const resData = await res.json();
       if (!res.ok) throw new Error(resData.error || 'Failed to update competition');
       setMessage({ text: 'Competition settings updated successfully!', type: 'success' });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -179,7 +179,7 @@ export default function CompetitionHubPage() {
         text: nextState ? 'Competition finalized! All scores are now officially locked.' : 'Scores unlocked.',
         type: 'success',
       });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -199,7 +199,7 @@ export default function CompetitionHubPage() {
         text: nextState ? 'Results published to public page!' : 'Results hidden from public.',
         type: 'success',
       });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -224,7 +224,7 @@ export default function CompetitionHubPage() {
 
       setMessage({ text: isEdit ? 'Team updated successfully' : 'Team registered successfully', type: 'success' });
       setIsTeamModalOpen(false);
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -237,7 +237,7 @@ export default function CompetitionHubPage() {
       const res = await fetch(`/api/competitions/${competitionId}/teams?team_id=${teamId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete team');
       setMessage({ text: `Team "${teamName}" deleted`, type: 'success' });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -253,7 +253,7 @@ export default function CompetitionHubPage() {
       });
       if (!res.ok) throw new Error('Failed to assign judge');
       setMessage({ text: 'Judge assigned to panel', type: 'success' });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -266,7 +266,7 @@ export default function CompetitionHubPage() {
       const res = await fetch(`/api/competitions/${competitionId}/judges?judge_id=${judgeId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to remove judge');
       setMessage({ text: 'Judge removed from panel', type: 'success' });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -284,7 +284,7 @@ export default function CompetitionHubPage() {
       const resData = await res.json();
       if (!res.ok) throw new Error(resData.error || 'Failed to reopen evaluation');
       setMessage({ text: resData.message || 'Evaluation reopened for editing', type: 'success' });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -309,7 +309,7 @@ export default function CompetitionHubPage() {
 
       setMessage({ text: isEdit ? 'Criterion updated' : 'Criterion added successfully', type: 'success' });
       setIsCritModalOpen(false);
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -322,7 +322,7 @@ export default function CompetitionHubPage() {
       const res = await fetch(`/api/competitions/${competitionId}/criteria?criterion_id=${critId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to delete criterion');
       setMessage({ text: 'Criterion deleted', type: 'success' });
-      loadCompetitionData();
+      loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }

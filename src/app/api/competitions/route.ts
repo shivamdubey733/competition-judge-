@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import {
+  addActivityToBatch,
   COLLECTIONS,
   CompetitionDoc,
   CompetitionJudgeDoc,
   EvaluationDoc,
   getDb,
   JudgingCriterionDoc,
-  logActivity,
   nextId,
+  nextIds,
   TeamDoc,
 } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
@@ -103,7 +104,23 @@ export async function POST(request: Request) {
       : 'Upcoming';
     const now = new Date().toISOString();
     const db = getDb();
-    const newCompId = await nextId(COLLECTIONS.COMPETITIONS);
+
+    const defaultCriteria = init_default_criteria
+      ? [
+          { name: 'Innovation & Originality', desc: 'Novelty of idea and creative thinking', max: 20, order: 1 },
+          { name: 'Technical Implementation', desc: 'Architecture, engineering quality and robustness', max: 20, order: 2 },
+          { name: 'Presentation & Pitch', desc: 'Clarity, slide deck and demo delivery', max: 15, order: 3 },
+          { name: 'Problem Solving Impact', desc: 'Real-world utility and practical significance', max: 15, order: 4 },
+          { name: 'Practical Applicability', desc: 'Feasibility to scale and cost viability', max: 15, order: 5 },
+          { name: 'Teamwork & Execution', desc: 'Team collaboration and stage presence', max: 15, order: 6 },
+        ]
+      : [];
+
+    const [newCompId, critIds, logId] = await Promise.all([
+      nextId(COLLECTIONS.COMPETITIONS),
+      nextIds(COLLECTIONS.JUDGING_CRITERIA, defaultCriteria.length),
+      nextId(COLLECTIONS.ACTIVITY_LOGS),
+    ]);
 
     const compDoc: CompetitionDoc = {
       id: newCompId,
@@ -123,39 +140,30 @@ export async function POST(request: Request) {
     const batch = db.batch();
     batch.set(db.collection(COLLECTIONS.COMPETITIONS).doc(String(newCompId)), compDoc);
 
-    if (init_default_criteria) {
-      const defaultCriteria = [
-        { name: 'Innovation & Originality', desc: 'Novelty of idea and creative thinking', max: 20, order: 1 },
-        { name: 'Technical Implementation', desc: 'Architecture, engineering quality and robustness', max: 20, order: 2 },
-        { name: 'Presentation & Pitch', desc: 'Clarity, slide deck and demo delivery', max: 15, order: 3 },
-        { name: 'Problem Solving Impact', desc: 'Real-world utility and practical significance', max: 15, order: 4 },
-        { name: 'Practical Applicability', desc: 'Feasibility to scale and cost viability', max: 15, order: 5 },
-        { name: 'Teamwork & Execution', desc: 'Team collaboration and stage presence', max: 15, order: 6 },
-      ];
+    defaultCriteria.forEach((crit, idx) => {
+      const critId = critIds[idx];
+      batch.set(db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(critId)), {
+        id: critId,
+        competition_id: newCompId,
+        name: crit.name,
+        description: crit.desc,
+        max_marks: crit.max,
+        order_index: crit.order,
+        created_at: now,
+      });
+    });
 
-      for (const crit of defaultCriteria) {
-        const critId = await nextId(COLLECTIONS.JUDGING_CRITERIA);
-        batch.set(db.collection(COLLECTIONS.JUDGING_CRITERIA).doc(String(critId)), {
-          id: critId,
-          competition_id: newCompId,
-          name: crit.name,
-          description: crit.desc,
-          max_marks: crit.max,
-          order_index: crit.order,
-          created_at: now,
-        });
-      }
-    }
-
-    await batch.commit();
-
-    await logActivity(
+    addActivityToBatch(
+      batch,
+      logId,
       user.id,
       user.full_name,
       'COMPETITION_CREATED',
       `Created competition: "${name}" (${validStatus})`,
       newCompId
     );
+
+    await batch.commit();
 
     return NextResponse.json({
       success: true,

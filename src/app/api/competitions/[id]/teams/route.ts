@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import {
+  addActivityToBatch,
   COLLECTIONS,
   deleteWhere,
   getDb,
   logActivity,
   nextId,
+  nextIds,
   TeamDoc,
   TeamMemberDoc,
 } from '@/lib/db';
@@ -23,22 +25,32 @@ export async function GET(
     }
 
     const db = getDb();
-    const [teamsSnap, membersSnap] = await Promise.all([
-      db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
-      db.collection(COLLECTIONS.TEAM_MEMBERS).get(),
-    ]);
+    const teamsSnap = await db
+      .collection(COLLECTIONS.TEAMS)
+      .where('competition_id', '==', competitionId)
+      .get();
 
-    const allMembers = membersSnap.docs
-      .map((d) => d.data() as TeamMemberDoc)
+    const rawTeams = teamsSnap.docs
+      .map((d) => d.data() as TeamDoc)
       .sort((a, b) => a.id - b.id);
 
-    const teams = teamsSnap.docs
-      .map((d) => d.data() as TeamDoc)
-      .sort((a, b) => a.id - b.id)
-      .map((t) => ({
-        ...t,
-        members: allMembers.filter((m) => m.team_id === t.id),
-      }));
+    const teamIds = rawTeams.map((t) => t.id);
+    const memberChunks: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+    for (let i = 0; i < teamIds.length; i += 30) {
+      const chunk = teamIds.slice(i, i + 30);
+      memberChunks.push(
+        db.collection(COLLECTIONS.TEAM_MEMBERS).where('team_id', 'in', chunk).get()
+      );
+    }
+    const memberSnaps = await Promise.all(memberChunks);
+    const allMembers = memberSnaps
+      .flatMap((s) => s.docs.map((d) => d.data() as TeamMemberDoc))
+      .sort((a, b) => a.id - b.id);
+
+    const teams = rawTeams.map((t) => ({
+      ...t,
+      members: allMembers.filter((m) => m.team_id === t.id),
+    }));
 
     return NextResponse.json({ teams });
   } catch (error: any) {
@@ -73,7 +85,15 @@ export async function POST(
 
     const db = getDb();
     const now = new Date().toISOString();
-    const teamId = await nextId(COLLECTIONS.TEAMS);
+    const validMembers = Array.isArray(members)
+      ? members.filter((m) => m?.name && String(m.name).trim())
+      : [];
+
+    const [teamId, memberIds, logId] = await Promise.all([
+      nextId(COLLECTIONS.TEAMS),
+      nextIds(COLLECTIONS.TEAM_MEMBERS, validMembers.length),
+      nextId(COLLECTIONS.ACTIVITY_LOGS),
+    ]);
 
     const teamDoc: TeamDoc = {
       id: teamId,
@@ -89,34 +109,30 @@ export async function POST(
     const batch = db.batch();
     batch.set(db.collection(COLLECTIONS.TEAMS).doc(String(teamId)), teamDoc);
 
-    let addedMembers = 0;
-    if (Array.isArray(members) && members.length > 0) {
-      for (const m of members) {
-        if (m.name && String(m.name).trim()) {
-          const memberId = await nextId(COLLECTIONS.TEAM_MEMBERS);
-          batch.set(db.collection(COLLECTIONS.TEAM_MEMBERS).doc(String(memberId)), {
-            id: memberId,
-            team_id: teamId,
-            name: String(m.name).trim(),
-            role: m.role ? String(m.role).trim() : 'Member',
-            email: m.email ? String(m.email).trim() : '',
-            phone: m.phone ? String(m.phone).trim() : '',
-            created_at: now,
-          });
-          addedMembers++;
-        }
-      }
-    }
+    validMembers.forEach((m, idx) => {
+      const memberId = memberIds[idx];
+      batch.set(db.collection(COLLECTIONS.TEAM_MEMBERS).doc(String(memberId)), {
+        id: memberId,
+        team_id: teamId,
+        name: String(m.name).trim(),
+        role: m.role ? String(m.role).trim() : 'Member',
+        email: m.email ? String(m.email).trim() : '',
+        phone: m.phone ? String(m.phone).trim() : '',
+        created_at: now,
+      });
+    });
 
-    await batch.commit();
-
-    await logActivity(
+    addActivityToBatch(
+      batch,
+      logId,
       user.id,
       user.full_name,
       'TEAM_ADDED',
-      `Added team "${name}" (${reg_number}) with ${addedMembers} member(s)`,
+      `Added team "${name}" (${reg_number}) with ${validMembers.length} member(s)`,
       competitionId
     );
+
+    await batch.commit();
 
     return NextResponse.json({
       success: true,
@@ -158,41 +174,53 @@ export async function PUT(
     }
 
     const now = new Date().toISOString();
-    await ref.update({
-      name: String(name).trim(),
-      reg_number: String(reg_number).trim(),
-      description: description ? String(description).trim() : '',
-      contact_email: contact_email ? String(contact_email).trim() : '',
-      updated_at: now,
-    });
+    const validMembers = Array.isArray(members)
+      ? members.filter((m) => m?.name && String(m.name).trim())
+      : [];
 
+    const tasks: Promise<unknown>[] = [
+      ref.update({
+        name: String(name).trim(),
+        reg_number: String(reg_number).trim(),
+        description: description ? String(description).trim() : '',
+        contact_email: contact_email ? String(contact_email).trim() : '',
+        updated_at: now,
+      }),
+    ];
     if (Array.isArray(members)) {
-      await deleteWhere(COLLECTIONS.TEAM_MEMBERS, 'team_id', teamId);
-      const batch = db.batch();
-      for (const m of members) {
-        if (m.name && String(m.name).trim()) {
-          const memberId = await nextId(COLLECTIONS.TEAM_MEMBERS);
-          batch.set(db.collection(COLLECTIONS.TEAM_MEMBERS).doc(String(memberId)), {
-            id: memberId,
-            team_id: teamId,
-            name: String(m.name).trim(),
-            role: m.role ? String(m.role).trim() : 'Member',
-            email: m.email ? String(m.email).trim() : '',
-            phone: m.phone ? String(m.phone).trim() : '',
-            created_at: now,
-          });
-        }
-      }
-      await batch.commit();
+      tasks.push(deleteWhere(COLLECTIONS.TEAM_MEMBERS, 'team_id', teamId));
     }
 
-    await logActivity(
+    const [memberIds, logId] = await Promise.all([
+      validMembers.length > 0 ? nextIds(COLLECTIONS.TEAM_MEMBERS, validMembers.length) : Promise.resolve([]),
+      nextId(COLLECTIONS.ACTIVITY_LOGS),
+      ...tasks,
+    ]);
+
+    const batch = db.batch();
+    validMembers.forEach((m, idx) => {
+      const memberId = memberIds[idx];
+      batch.set(db.collection(COLLECTIONS.TEAM_MEMBERS).doc(String(memberId)), {
+        id: memberId,
+        team_id: teamId,
+        name: String(m.name).trim(),
+        role: m.role ? String(m.role).trim() : 'Member',
+        email: m.email ? String(m.email).trim() : '',
+        phone: m.phone ? String(m.phone).trim() : '',
+        created_at: now,
+      });
+    });
+
+    addActivityToBatch(
+      batch,
+      logId,
       user.id,
       user.full_name,
       'TEAM_UPDATED',
       `Updated team "${name}" (${reg_number})`,
       competitionId
     );
+    await batch.commit();
 
     return NextResponse.json({ success: true, message: 'Team updated successfully' });
   } catch (error: any) {

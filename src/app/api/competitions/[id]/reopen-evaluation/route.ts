@@ -52,12 +52,11 @@ export async function POST(
       return NextResponse.json({ error: 'Evaluation not found' }, { status: 404 });
     }
 
-    await evalRef.update({
-      status: 'draft',
-      updated_at: new Date().toISOString(),
-    });
-
-    const [teamSnap, judgeSnap] = await Promise.all([
+    const [, teamSnap, judgeSnap] = await Promise.all([
+      evalRef.update({
+        status: 'draft',
+        updated_at: new Date().toISOString(),
+      }),
       db.collection(COLLECTIONS.TEAMS).doc(String(targetEval.team_id)).get(),
       db.collection(COLLECTIONS.JUDGES).doc(String(targetEval.judge_id)).get(),
     ]);

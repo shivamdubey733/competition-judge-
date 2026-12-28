@@ -52,16 +52,16 @@ export default function CompetitionsManagementPage() {
     }
   };
 
-  const fetchCompetitions = async () => {
+  const fetchCompetitions = async (silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const res = await fetch('/api/competitions');
       const data = await res.json();
       setCompetitions(data.competitions || []);
     } catch (e) {
       console.error(e);
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -265,7 +265,7 @@ export default function CompetitionsManagementPage() {
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           onSuccess={(newId) => {
-            fetchCompetitions();
+            fetchCompetitions(true);
             router.push(`/admin/competitions/${newId}`);
           }}
         />

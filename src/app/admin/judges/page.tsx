@@ -84,26 +84,25 @@ export default function ManageJudgesPage() {
   const [assignModalJudge, setAssignModalJudge] = useState<JudgeRecord | null>(null);
   const [assignedCompIds, setAssignedCompIds] = useState<number[]>([]);
 
-  const fetchJudgesAndData = async () => {
+  const fetchJudgesAndData = async (silent = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const [resJudges, resComps] = await Promise.all([
         fetch('/api/judges'),
         fetch('/api/competitions'),
       ]);
 
       if (!resJudges.ok) throw new Error('Failed to load judges');
-      const dataJudges = await resJudges.json();
+      const [dataJudges, dataComps] = await Promise.all([
+        resJudges.json(),
+        resComps.ok ? resComps.json() : Promise.resolve({ competitions: [] }),
+      ]);
       setJudges(dataJudges.judges || []);
-
-      if (resComps.ok) {
-        const dataComps = await resComps.json();
-        setCompetitions(dataComps.competitions || []);
-      }
+      setCompetitions(dataComps.competitions || []);
     } catch (err: any) {
       setMessage({ text: err?.message || 'Error loading judges', type: 'error' });
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -155,15 +154,17 @@ export default function ManageJudgesPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to create judge');
 
-      // If any competitions selected, assign them
+      // If any competitions selected, assign them in parallel
       if (createForm.selectedCompetitions.length > 0 && data.judgeId) {
-        for (const compId of createForm.selectedCompetitions) {
-          await fetch(`/api/competitions/${compId}/judges`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ judge_ids: [data.judgeId] }),
-          });
-        }
+        await Promise.all(
+          createForm.selectedCompetitions.map((compId) =>
+            fetch(`/api/competitions/${compId}/judges`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ judge_ids: [data.judgeId] }),
+            })
+          )
+        );
       }
 
       const emailNote = createForm.send_email
@@ -177,7 +178,7 @@ export default function ManageJudgesPage() {
         type: 'success',
       });
       setIsCreateModalOpen(false);
-      fetchJudgesAndData();
+      fetchJudgesAndData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -214,7 +215,7 @@ export default function ManageJudgesPage() {
 
       setMessage({ text: 'Judge profile updated successfully.', type: 'success' });
       setEditingJudge(null);
-      fetchJudgesAndData();
+      fetchJudgesAndData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -238,7 +239,7 @@ export default function ManageJudgesPage() {
         text: `Judge ${judge.full_name} is now ${newStatus ? 'Activated' : 'Deactivated'}.`,
         type: 'success',
       });
-      fetchJudgesAndData();
+      fetchJudgesAndData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -288,17 +289,16 @@ export default function ManageJudgesPage() {
   const handleOpenAssignModal = async (judge: JudgeRecord) => {
     setAssignModalJudge(judge);
     try {
-      // Find competitions assigned to this judge
-      const assigned: number[] = [];
-      for (const comp of competitions) {
-        const res = await fetch(`/api/competitions/${comp.id}`);
-        if (res.ok) {
+      const results = await Promise.all(
+        competitions.map(async (comp) => {
+          const res = await fetch(`/api/competitions/${comp.id}`);
+          if (!res.ok) return null;
           const compData = await res.json();
           const isAssigned = compData.judges.some((j: any) => j.id === judge.judge_id);
-          if (isAssigned) assigned.push(comp.id);
-        }
-      }
-      setAssignedCompIds(assigned);
+          return isAssigned ? comp.id : null;
+        })
+      );
+      setAssignedCompIds(results.filter((id): id is number => id !== null));
     } catch (err) {
       console.error(err);
     }
@@ -309,33 +309,31 @@ export default function ManageJudgesPage() {
     if (!assignModalJudge) return;
 
     try {
-      // For each competition, update judge presence
-      for (const comp of competitions) {
-        const isCurrentlyAssigned = assignedCompIds.includes(comp.id);
-        const compRes = await fetch(`/api/competitions/${comp.id}`);
-        if (compRes.ok) {
+      await Promise.all(
+        competitions.map(async (comp) => {
+          const isCurrentlyAssigned = assignedCompIds.includes(comp.id);
+          const compRes = await fetch(`/api/competitions/${comp.id}`);
+          if (!compRes.ok) return;
           const compData = await compRes.json();
           const wasAssigned = compData.judges.some((j: any) => j.id === assignModalJudge.judge_id);
 
           if (isCurrentlyAssigned && !wasAssigned) {
-            // Assign
             await fetch(`/api/competitions/${comp.id}/judges`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ judge_ids: [assignModalJudge.judge_id] }),
             });
           } else if (!isCurrentlyAssigned && wasAssigned) {
-            // Unassign
             await fetch(`/api/competitions/${comp.id}/judges?judge_id=${assignModalJudge.judge_id}`, {
               method: 'DELETE',
             });
           }
-        }
-      }
+        })
+      );
 
       setMessage({ text: `Competition assignments updated for ${assignModalJudge.full_name}.`, type: 'success' });
       setAssignModalJudge(null);
-      fetchJudgesAndData();
+      fetchJudgesAndData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -354,7 +352,7 @@ export default function ManageJudgesPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to delete judge');
 
       setMessage({ text: `Judge ${judge.full_name} was deleted.`, type: 'success' });
-      fetchJudgesAndData();
+      fetchJudgesAndData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
     }
@@ -411,7 +409,7 @@ export default function ManageJudgesPage() {
 
           <div className="flex items-center gap-3">
             <button
-              onClick={fetchJudgesAndData}
+              onClick={() => fetchJudgesAndData(false)}
               className="p-2.5 text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 shadow-xs"
               title="Refresh"
             >
