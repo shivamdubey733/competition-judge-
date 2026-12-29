@@ -83,10 +83,16 @@ export async function GET(
       s.docs.map((d) => d.data() as TeamMemberDoc)
     );
 
-    const teams = rawTeams.map((t) => ({
-      ...t,
-      members_count: allMembers.filter((m) => m.team_id === t.id).length,
-    }));
+    const teams = rawTeams.map((t) => {
+      const teamMembers = allMembers
+        .filter((m) => m.team_id === t.id)
+        .sort((a, b) => a.id - b.id);
+      return {
+        ...t,
+        members_count: teamMembers.length,
+        members: teamMembers,
+      };
+    });
 
     const criteria = criteriaSnap.docs
       .map((d) => d.data() as JudgingCriterionDoc)
@@ -144,6 +150,7 @@ export async function GET(
         ...comp,
         is_results_published: Boolean(comp.is_results_published),
         is_finalized: Boolean(comp.is_finalized),
+        is_registration_open: Boolean(comp.is_registration_open),
       },
       teams,
       criteria,
@@ -206,6 +213,12 @@ export async function PUT(
         : existing.is_results_published;
     const is_finalized =
       body.is_finalized !== undefined ? (body.is_finalized ? 1 : 0) : existing.is_finalized;
+    const is_registration_open =
+      body.is_registration_open !== undefined
+        ? body.is_registration_open
+          ? 1
+          : 0
+        : (existing.is_registration_open ?? 0);
 
     await compRef.update({
       name,
@@ -217,6 +230,7 @@ export async function PUT(
       max_judges,
       is_results_published,
       is_finalized,
+      is_registration_open,
       updated_at: new Date().toISOString(),
     });
 
@@ -224,7 +238,7 @@ export async function PUT(
       user.id,
       user.full_name,
       'COMPETITION_UPDATED',
-      `Updated settings for "${name}" (Status: ${status}, Published: ${Boolean(is_results_published)}, Finalized: ${Boolean(is_finalized)})`,
+      `Updated settings for "${name}" (Status: ${status}, Reg Open: ${Boolean(is_registration_open)}, Published: ${Boolean(is_results_published)}, Finalized: ${Boolean(is_finalized)})`,
       competitionId
     );
 

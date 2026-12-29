@@ -41,6 +41,7 @@ export interface CompetitionDoc {
   max_judges: number;
   is_results_published: number;
   is_finalized: number;
+  is_registration_open?: number;
   created_by?: number;
   created_at: string;
   updated_at: string;

@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import { StatusBadge } from '@/components/StatusBadge';
+import { QrCodeModal } from '@/components/QrCodeModal';
 import {
   Trophy,
   Users2,
@@ -26,6 +27,11 @@ import {
   Save,
   Loader2,
   Table,
+  Link2,
+  Copy,
+  Check,
+  QrCode,
+  ExternalLink,
 } from 'lucide-react';
 
 export default function CompetitionHubPage() {
@@ -42,6 +48,9 @@ export default function CompetitionHubPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isRegLinkCopied, setIsRegLinkCopied] = useState(false);
+  const [isTogglingReg, setIsTogglingReg] = useState(false);
 
   // Team Form State
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
@@ -189,6 +198,33 @@ export default function CompetitionHubPage() {
       loadCompetitionData(true);
     } catch (err: any) {
       setMessage({ text: err.message, type: 'error' });
+    }
+  };
+
+  // Handler: Toggle Self-Registration Link
+  const handleToggleRegistration = async () => {
+    const currentlyOpen = Boolean(data?.competition?.is_registration_open);
+    const nextState = !currentlyOpen;
+    setIsTogglingReg(true);
+    try {
+      const res = await fetch(`/api/competitions/${competitionId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_registration_open: nextState }),
+      });
+      const resData = await res.json();
+      if (!res.ok) throw new Error(resData.error || 'Failed to update registration status');
+      setMessage({
+        text: nextState
+          ? 'Public team self-registration is now OPEN! Share the link or QR code below.'
+          : 'Public self-registration is now CLOSED. You can still add teams manually anytime.',
+        type: 'success',
+      });
+      loadCompetitionData(true);
+    } catch (err: any) {
+      setMessage({ text: err.message, type: 'error' });
+    } finally {
+      setIsTogglingReg(false);
     }
   };
 
@@ -372,6 +408,17 @@ export default function CompetitionHubPage() {
   }
 
   const { competition, teams, criteria, judges, totalMaxMarks } = data;
+  const registrationUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/register/${competitionId}`
+      : `https://competition-judge-nu.vercel.app/register/${competitionId}`;
+  const isRegOpen = Boolean(competition.is_registration_open);
+
+  const handleCopyRegistrationUrl = () => {
+    navigator.clipboard.writeText(registrationUrl);
+    setIsRegLinkCopied(true);
+    setTimeout(() => setIsRegLinkCopied(false), 2000);
+  };
 
   return (
     <div className="flex-1 flex flex-col md:flex-row bg-slate-50">
@@ -644,13 +691,13 @@ export default function CompetitionHubPage() {
         {/* TAB 2: TEAMS MANAGEMENT */}
         {activeTab === 'teams' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">
                   Participating Teams Directory
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Manage team rosters, registration codes, and individual project members.
+                  Share the self-registration link so teams sign up themselves — or add teams manually anytime.
                 </p>
               </div>
 
@@ -666,19 +713,109 @@ export default function CompetitionHubPage() {
                   });
                   setIsTeamModalOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-xs transition-all"
+                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-xs transition-all shrink-0"
               >
                 <PlusCircle className="w-4 h-4" />
                 Add Team Manually
               </button>
             </div>
 
+            {/* Public Self-Registration Link & QR Banner */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                    <Link2 className="w-4 h-4 text-blue-600" />
+                    Public Team Self-Registration Link
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                      isRegOpen && competition.status !== 'Completed' && !competition.is_finalized
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {isRegOpen && competition.status !== 'Completed' && !competition.is_finalized
+                      ? 'Open for Signups'
+                      : 'Closed'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 max-w-xl">
+                  <span className="text-xs font-mono text-slate-700 truncate flex-1">
+                    {registrationUrl}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyRegistrationUrl}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700 shrink-0"
+                  >
+                    {isRegLinkCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsQrModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  QR Code
+                </button>
+                <a
+                  href={`/register/${competitionId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Open Form
+                </a>
+                <button
+                  type="button"
+                  disabled={isTogglingReg}
+                  onClick={handleToggleRegistration}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors disabled:opacity-50 ${
+                    isRegOpen
+                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                >
+                  {isTogglingReg && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {isRegOpen ? 'Close Registration' : 'Open Registration'}
+                </button>
+              </div>
+            </div>
+
             {teams.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
                 <Users2 className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                 <p className="text-xs font-bold text-slate-700">No teams registered yet.</p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Share the registration link/QR code above or add your first team manually.
+                </p>
                 <button
-                  onClick={() => setIsTeamModalOpen(true)}
+                  onClick={() => {
+                    setTeamForm({
+                      id: null,
+                      name: '',
+                      reg_number: `REG-${Math.floor(100 + Math.random() * 900)}`,
+                      description: '',
+                      contact_email: '',
+                      members: [{ name: '', role: 'Team Lead', email: '', phone: '' }],
+                    });
+                    setIsTeamModalOpen(true);
+                  }}
                   className="mt-3 px-3.5 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold"
                 >
                   Add First Team
@@ -686,6 +823,7 @@ export default function CompetitionHubPage() {
               </div>
             ) : (
               <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs text-slate-700">
                   <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200 text-[10px]">
                     <tr>
@@ -715,8 +853,13 @@ export default function CompetitionHubPage() {
                         </td>
                         <td className="px-4 py-3">
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[11px]">
-                            {t.members_count || 0} members
+                            {t.members_count || 0} member{t.members_count === 1 ? '' : 's'}
                           </span>
+                          {Array.isArray(t.members) && t.members.length > 0 && (
+                            <span className="block text-[10px] text-slate-400 mt-0.5 truncate max-w-[180px]" title={t.members.map((m: any) => m.name).join(', ')}>
+                              {t.members.map((m: any) => m.name).join(', ')}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
@@ -750,6 +893,7 @@ export default function CompetitionHubPage() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
           </div>
@@ -1350,6 +1494,12 @@ export default function CompetitionHubPage() {
             </div>
           </div>
         )}
+        <QrCodeModal
+          isOpen={isQrModalOpen}
+          onClose={() => setIsQrModalOpen(false)}
+          title={competition.name}
+          url={registrationUrl}
+        />
       </main>
     </div>
   );

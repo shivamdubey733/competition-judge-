@@ -159,6 +159,7 @@ export async function POST(request: Request) {
       max_judges: Number(max_judges) || 5,
       is_results_published: 0,
       is_finalized: 0,
+      is_registration_open: 1,
       created_by: user.id,
       created_at: now,
       updated_at: now,
