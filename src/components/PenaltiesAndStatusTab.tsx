@@ -2,16 +2,14 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Ban,
-  Clock,
   Edit2,
   Loader2,
   Lock,
-  PlusCircle,
-  RotateCcw,
+  Plus,
   Trash2,
   UserX,
+  CheckCircle2,
 } from 'lucide-react';
 
 const PENALTY_PRESETS = [
@@ -20,7 +18,7 @@ const PENALTY_PRESETS = [
   'Rule Violation',
   'Plagiarism / Copying',
   'Missing Deliverable',
-  'Custom Reason',
+  'Custom',
 ] as const;
 
 interface TeamSummary {
@@ -62,7 +60,9 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
   onRefresh,
   onNotify,
 }) => {
-  // Penalty form state (defaults to "Time Limit Exceeded")
+  const [section, setSection] = useState<'penalties' | 'status'>('penalties');
+
+  // Penalty form state
   const [editingPenaltyId, setEditingPenaltyId] = useState<number | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
   const [presetCategory, setPresetCategory] = useState<string>('Time Limit Exceeded');
@@ -70,13 +70,11 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
   const [marks, setMarks] = useState<string>('5');
   const [reason, setReason] = useState<string>('');
   const [isSubmittingPenalty, setIsSubmittingPenalty] = useState(false);
-  const [filterTeamId, setFilterTeamId] = useState<string>('ALL');
 
-  // Team status editing state
-  const [statusEdits, setStatusEdits] = useState<
-    Record<number, { status: 'active' | 'absent' | 'disqualified'; reason: string }>
-  >({});
+  // Team status saving state & optional inline note editor
   const [savingStatusTeamId, setSavingStatusTeamId] = useState<number | null>(null);
+  const [noteTeamId, setNoteTeamId] = useState<number | null>(null);
+  const [noteDraft, setNoteDraft] = useState<string>('');
 
   const scoreByTeamId = useMemo(() => {
     const map = new Map<number, { gross: number; penalty: number; final: number }>();
@@ -97,11 +95,6 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
   const absentCount = teams.filter((t) => t.participation_status === 'absent').length;
   const dqCount = teams.filter((t) => t.participation_status === 'disqualified').length;
 
-  const filteredPenalties = useMemo(() => {
-    if (filterTeamId === 'ALL') return penalties;
-    return penalties.filter((p) => String(p.team_id) === filterTeamId);
-  }, [penalties, filterTeamId]);
-
   const resetPenaltyForm = () => {
     setEditingPenaltyId(null);
     setPresetCategory('Time Limit Exceeded');
@@ -113,19 +106,19 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
   const handleSavePenalty = async (e: React.FormEvent) => {
     e.preventDefault();
     const resolvedCategory =
-      presetCategory === 'Custom Reason' ? customCategory.trim() : presetCategory;
+      presetCategory === 'Custom' ? customCategory.trim() : presetCategory;
 
     if (!editingPenaltyId && !selectedTeamId) {
-      onNotify({ text: 'Please select a team first.', type: 'error' });
+      onNotify({ text: 'Please choose a team.', type: 'error' });
       return;
     }
     if (!resolvedCategory) {
-      onNotify({ text: 'Please enter a penalty reason/type.', type: 'error' });
+      onNotify({ text: 'Please enter a penalty name.', type: 'error' });
       return;
     }
     const numericMarks = Number(marks);
     if (isNaN(numericMarks) || numericMarks <= 0) {
-      onNotify({ text: 'Marks to deduct must be greater than 0.', type: 'error' });
+      onNotify({ text: 'Marks must be greater than 0.', type: 'error' });
       return;
     }
 
@@ -154,7 +147,7 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save penalty');
 
-      onNotify({ text: data.message || 'Penalty saved successfully.', type: 'success' });
+      onNotify({ text: data.message || 'Penalty saved.', type: 'success' });
       resetPenaltyForm();
       onRefresh();
     } catch (err: any) {
@@ -167,11 +160,11 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
   const handleEditPenalty = (p: PenaltyRecord) => {
     setEditingPenaltyId(p.id);
     setSelectedTeamId(String(p.team_id));
-    if (PENALTY_PRESETS.includes(p.category as any) && p.category !== 'Custom Reason') {
+    if (PENALTY_PRESETS.includes(p.category as any) && p.category !== 'Custom') {
       setPresetCategory(p.category);
       setCustomCategory('');
     } else {
-      setPresetCategory('Custom Reason');
+      setPresetCategory('Custom');
       setCustomCategory(p.category);
     }
     setMarks(String(p.marks));
@@ -179,24 +172,22 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
   };
 
   const handleDeletePenalty = async (penaltyId: number) => {
-    if (!confirm('Remove this penalty deduction? The team score will automatically recalculate.')) {
-      return;
-    }
+    if (!confirm('Remove this penalty?')) return;
     try {
       const res = await fetch(
         `/api/competitions/${competitionId}/penalties?penalty_id=${penaltyId}`,
         { method: 'DELETE' }
       );
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to delete penalty');
-      onNotify({ text: 'Penalty removed. Rankings recalculated.', type: 'success' });
+      if (!res.ok) throw new Error(data.error || 'Failed to remove penalty');
+      onNotify({ text: 'Penalty removed.', type: 'success' });
       onRefresh();
     } catch (err: any) {
       onNotify({ text: err.message, type: 'error' });
     }
   };
 
-  const handleSaveTeamStatus = async (
+  const handleSetTeamStatus = async (
     teamId: number,
     nextStatus: 'active' | 'absent' | 'disqualified',
     nextReason: string
@@ -213,14 +204,10 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to update team status');
-
-      onNotify({ text: data.message || 'Team status updated.', type: 'success' });
-      setStatusEdits((prev) => {
-        const copy = { ...prev };
-        delete copy[teamId];
-        return copy;
-      });
+      if (!res.ok) throw new Error(data.error || 'Failed to update status');
+      onNotify({ text: data.message || 'Status updated.', type: 'success' });
+      setNoteTeamId(null);
+      setNoteDraft('');
       onRefresh();
     } catch (err: any) {
       onNotify({ text: err.message, type: 'error' });
@@ -230,460 +217,391 @@ export const PenaltiesAndStatusTab: React.FC<PenaltiesAndStatusTabProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header & Locked Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-extrabold text-slate-900">
-            Penalties, Absent &amp; Disqualified Teams
-          </h2>
-          <p className="text-xs text-slate-500">
-            Apply multiple negative deductions per team (scores never go below 0) or mark teams as Absent / Disqualified.
-          </p>
+    <div className="space-y-4 max-w-4xl">
+      {/* Compact Header Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex bg-slate-200/70 p-1 rounded-xl gap-1">
+          <button
+            type="button"
+            onClick={() => setSection('penalties')}
+            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+              section === 'penalties'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Penalties {penalties.length > 0 && <span className="ml-1 text-rose-600">({penalties.length})</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('status')}
+            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+              section === 'status'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Absent / DQ {(absentCount + dqCount) > 0 && <span className="ml-1 text-amber-600">({absentCount + dqCount})</span>}
+          </button>
         </div>
-        {isFinalized && (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold shrink-0">
-            <Lock className="w-3.5 h-3.5" /> Locked (Unlock to Edit)
-          </span>
-        )}
-      </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Penalties Applied
-          </p>
-          <p className="text-2xl font-black text-slate-900 mt-1">{penalties.length}</p>
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-rose-200/80 shadow-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-500">
-            Total Marks Deducted
-          </p>
-          <p className="text-2xl font-black text-rose-600 mt-1">
-            {totalMarksDeducted > 0 ? `-${totalMarksDeducted}` : '0'}
-          </p>
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Absent / No-Show
-          </p>
-          <p className="text-2xl font-black text-slate-700 mt-1">{absentCount}</p>
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-amber-200/80 shadow-xs">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600">
-            Disqualified (DQ)
-          </p>
-          <p className="text-2xl font-black text-amber-700 mt-1">{dqCount}</p>
-        </div>
-      </div>
-
-      {/* Section A: Add / Edit Penalty Form */}
-      <form
-        onSubmit={handleSavePenalty}
-        className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-rose-600" />
-            {editingPenaltyId ? 'Edit Penalty Deduction' : 'Add Negative Marking / Penalty'}
-          </h3>
-          {editingPenaltyId && (
-            <button
-              type="button"
-              onClick={resetPenaltyForm}
-              className="text-xs font-bold text-slate-500 hover:text-slate-800"
-            >
-              Cancel Edit
-            </button>
+        <div className="flex items-center gap-3 text-xs font-semibold text-slate-500">
+          {section === 'penalties' ? (
+            <span>
+              Total deducted:{' '}
+              <strong className={totalMarksDeducted > 0 ? 'text-rose-600' : 'text-slate-800'}>
+                {totalMarksDeducted > 0 ? `-${totalMarksDeducted} pts` : '0 pts'}
+              </strong>
+            </span>
+          ) : (
+            <span>
+              <strong className="text-slate-700">{absentCount}</strong> absent &middot;{' '}
+              <strong className="text-rose-600">{dqCount}</strong> DQ
+            </span>
+          )}
+          {isFinalized && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold">
+              <Lock className="w-3 h-3" /> Locked
+            </span>
           )}
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
-          {/* Team */}
-          <div className="md:col-span-4">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Team *
-            </label>
-            <select
-              required
-              disabled={isFinalized || Boolean(editingPenaltyId)}
-              value={selectedTeamId}
-              onChange={(e) => setSelectedTeamId(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900 font-medium disabled:opacity-60"
-            >
-              <option value="">Select a team...</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.reg_number})
-                  {t.participation_status === 'absent'
-                    ? ' [Absent]'
-                    : t.participation_status === 'disqualified'
-                    ? ' [DQ]'
-                    : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+      {/* SECTION 1: SIMPLE PENALTIES */}
+      {section === 'penalties' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleSavePenalty}
+            className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                {editingPenaltyId ? 'Edit Penalty' : 'Deduct Marks from a Team'}
+              </h3>
+              {editingPenaltyId && (
+                <button
+                  type="button"
+                  onClick={resetPenaltyForm}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
 
-          {/* Penalty Type (Time Limit Exceeded default) */}
-          <div className="md:col-span-4">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Penalty Type *
-            </label>
-            <select
-              disabled={isFinalized}
-              value={presetCategory}
-              onChange={(e) => setPresetCategory(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900 font-medium disabled:opacity-60"
-            >
-              {PENALTY_PRESETS.map((preset) => (
-                <option key={preset} value={preset}>
-                  {preset}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              {/* Team */}
+              <select
+                required
+                disabled={isFinalized || Boolean(editingPenaltyId)}
+                value={selectedTeamId}
+                onChange={(e) => setSelectedTeamId(e.target.value)}
+                className="sm:col-span-4 px-3 py-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900 font-semibold disabled:opacity-60"
+              >
+                <option value="">Select team...</option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {t.participation_status === 'absent'
+                      ? ' (Absent)'
+                      : t.participation_status === 'disqualified'
+                      ? ' (DQ)'
+                      : ''}
+                  </option>
+                ))}
+              </select>
 
-          {/* Marks */}
-          <div className="md:col-span-4">
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                Marks to Deduct *
-              </label>
-              <div className="flex items-center gap-1">
+              {/* Reason preset */}
+              <select
+                disabled={isFinalized}
+                value={presetCategory}
+                onChange={(e) => setPresetCategory(e.target.value)}
+                className="sm:col-span-4 px-3 py-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900 font-medium disabled:opacity-60"
+              >
+                {PENALTY_PRESETS.map((preset) => (
+                  <option key={preset} value={preset}>
+                    {preset}
+                  </option>
+                ))}
+              </select>
+
+              {/* Marks input */}
+              <div className="sm:col-span-2 relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-black text-rose-600">
+                  -
+                </span>
+                <input
+                  type="number"
+                  required
+                  min="0.5"
+                  max="1000"
+                  step="0.5"
+                  disabled={isFinalized}
+                  value={marks}
+                  onChange={(e) => setMarks(e.target.value)}
+                  className="w-full pl-6 pr-2.5 py-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white font-black text-rose-700 disabled:opacity-60"
+                />
+              </div>
+
+              {/* Submit */}
+              <button
+                type="submit"
+                disabled={isFinalized || isSubmittingPenalty || teams.length === 0}
+                className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
+              >
+                {isSubmittingPenalty ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                {editingPenaltyId ? 'Save' : 'Apply'}
+              </button>
+            </div>
+
+            {/* Quick mark chips + optional note in one subtle row */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {[2, 5, 10].map((val) => (
                   <button
                     key={val}
                     type="button"
                     disabled={isFinalized}
                     onClick={() => setMarks(String(val))}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
                       Number(marks) === val
                         ? 'bg-rose-600 text-white border-rose-600'
-                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                        : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
                     } disabled:opacity-50`}
                   >
                     -{val}
                   </button>
                 ))}
               </div>
-            </div>
-            <input
-              type="number"
-              required
-              min="0.5"
-              max="1000"
-              step="0.5"
-              disabled={isFinalized}
-              value={marks}
-              onChange={(e) => setMarks(e.target.value)}
-              placeholder="e.g. 5"
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white font-bold text-rose-700 disabled:opacity-60"
-            />
-          </div>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
-          {presetCategory === 'Custom Reason' && (
-            <div className="md:col-span-4">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                Custom Penalty Name *
-              </label>
+              {presetCategory === 'Custom' && (
+                <input
+                  type="text"
+                  required
+                  disabled={isFinalized}
+                  value={customCategory}
+                  onChange={(e) => setCustomCategory(e.target.value)}
+                  placeholder="Custom penalty name..."
+                  className="sm:w-48 px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white text-slate-900"
+                />
+              )}
+
               <input
                 type="text"
-                required
                 disabled={isFinalized}
-                value={customCategory}
-                onChange={(e) => setCustomCategory(e.target.value)}
-                placeholder="e.g. Equipment Violation"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Optional note (e.g. 2 min over time)"
+                className="flex-1 px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-slate-300 text-slate-900"
               />
             </div>
-          )}
+          </form>
 
-          <div className={presetCategory === 'Custom Reason' ? 'md:col-span-5' : 'md:col-span-9'}>
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Details / Notes <span className="text-slate-400 font-normal">(Optional)</span>
-            </label>
-            <input
-              type="text"
-              disabled={isFinalized}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Exceeded 5-minute pitch limit by 1 min 30 sec"
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900"
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <button
-              type="submit"
-              disabled={isFinalized || isSubmittingPenalty || teams.length === 0}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all disabled:opacity-50"
-            >
-              {isSubmittingPenalty ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <PlusCircle className="w-3.5 h-3.5" />
-              )}
-              {editingPenaltyId ? 'Update Penalty' : 'Apply Penalty'}
-            </button>
-          </div>
-        </div>
-      </form>
-
-      {/* Section B: Itemized Penalties History */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-500" />
-            Applied Penalties ({filteredPenalties.length})
-          </h3>
-          {teams.length > 0 && (
-            <select
-              value={filterTeamId}
-              onChange={(e) => setFilterTeamId(e.target.value)}
-              className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 font-medium"
-            >
-              <option value="ALL">All Teams</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {filteredPenalties.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            No penalties applied yet. Select a team above to deduct marks.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700">
-              <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200 text-[10px]">
-                <tr>
-                  <th className="px-4 py-3">Team</th>
-                  <th className="px-4 py-3">Penalty Type</th>
-                  <th className="px-4 py-3 text-center">Deduction</th>
-                  <th className="px-4 py-3">Notes</th>
-                  <th className="px-4 py-3">Added</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredPenalties.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3">
-                      <span className="font-bold text-slate-900 block">{p.team_name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">{p.reg_number}</span>
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-slate-800">{p.category}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-black">
-                        -{p.marks}
+          {/* Clean Penalty List */}
+          {penalties.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              No penalties added yet. Final scores match judge totals.
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs overflow-hidden">
+              {penalties.map((p) => (
+                <div
+                  key={p.id}
+                  className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-slate-900 text-sm truncate">
+                        {p.team_name}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-500 max-w-xs">{p.reason || '—'}</td>
-                    <td className="px-4 py-3 text-[11px] text-slate-400 whitespace-nowrap">
-                      {new Date(p.created_at).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          disabled={isFinalized}
-                          onClick={() => handleEditPenalty(p)}
-                          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg disabled:opacity-40"
-                          title="Edit penalty"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isFinalized}
-                          onClick={() => handleDeletePenalty(p.id)}
-                          className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg disabled:opacity-40"
-                          title="Delete penalty"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                      <span className="text-xs text-slate-500">&bull; {p.category}</span>
+                    </div>
+                    {p.reason && (
+                      <p className="text-[11px] text-slate-400 mt-0.5 truncate">{p.reason}</p>
+                    )}
+                  </div>
 
-      {/* Section C: Team Participation Status (Active / Absent / Disqualified) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-200 bg-slate-50/70">
-          <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-            <Ban className="w-4 h-4 text-amber-600" />
-            Team Status &amp; Score Impact (Absent / Disqualified)
-          </h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            Absent teams are skipped by judges and excluded from pending progress. Disqualified teams keep judge scores for audit but cannot win or rank.
-          </p>
-        </div>
-
-        {teams.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">No teams registered yet.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700">
-              <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200 text-[10px]">
-                <tr>
-                  <th className="px-4 py-3">Team</th>
-                  <th className="px-4 py-3 text-center">Gross</th>
-                  <th className="px-4 py-3 text-center">Penalty</th>
-                  <th className="px-4 py-3 text-center">Final Net</th>
-                  <th className="px-4 py-3">Participation Status</th>
-                  <th className="px-4 py-3">Reason (if Absent / DQ)</th>
-                  <th className="px-4 py-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {teams.map((t) => {
-                  const currentStatus: 'active' | 'absent' | 'disqualified' =
-                    t.participation_status || 'active';
-                  const edit = statusEdits[t.id] || {
-                    status: currentStatus,
-                    reason: t.status_reason || '',
-                  };
-                  const scores = scoreByTeamId.get(t.id) || { gross: 0, penalty: 0, final: 0 };
-                  const isDirty =
-                    edit.status !== currentStatus || edit.reason !== (t.status_reason || '');
-
-                  return (
-                    <tr
-                      key={t.id}
-                      className={
-                        currentStatus === 'disqualified'
-                          ? 'bg-rose-50/40'
-                          : currentStatus === 'absent'
-                          ? 'bg-slate-50/80'
-                          : 'hover:bg-slate-50/60'
-                      }
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black">
+                      -{p.marks}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isFinalized}
+                      onClick={() => handleEditPenalty(p)}
+                      className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg disabled:opacity-40"
+                      title="Edit"
                     >
-                      <td className="px-4 py-3">
-                        <span className="font-bold text-slate-900 block">{t.name}</span>
-                        <span className="text-[10px] font-mono text-slate-400">{t.reg_number}</span>
-                      </td>
-                      <td className="px-4 py-3 text-center font-semibold text-slate-700">
-                        {scores.gross}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {scores.penalty > 0 ? (
-                          <span className="font-black text-rose-600">-{scores.penalty}</span>
-                        ) : (
-                          <span className="text-slate-400">0</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center font-black text-slate-900 text-sm">
-                        {currentStatus === 'active' ? (
-                          scores.final
-                        ) : (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                              currentStatus === 'disqualified'
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'bg-slate-200 text-slate-600'
-                            }`}
-                          >
-                            {currentStatus === 'disqualified' ? (
-                              <>
-                                <Ban className="w-3 h-3" /> DQ
-                              </>
-                            ) : (
-                              <>
-                                <UserX className="w-3 h-3" /> Absent
-                              </>
-                            )}
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isFinalized}
+                      onClick={() => handleDeletePenalty(p.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg disabled:opacity-40"
+                      title="Remove"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION 2: ONE-CLICK ABSENT / DQ */}
+      {section === 'status' && (
+        <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs overflow-hidden">
+          {teams.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">No teams registered yet.</div>
+          ) : (
+            teams.map((t) => {
+              const status: 'active' | 'absent' | 'disqualified' =
+                t.participation_status || 'active';
+              const scores = scoreByTeamId.get(t.id) || { gross: 0, penalty: 0, final: 0 };
+              const isBusy = savingStatusTeamId === t.id;
+              const isEditingNote = noteTeamId === t.id;
+
+              return (
+                <div
+                  key={t.id}
+                  className={`p-4 space-y-2.5 ${
+                    status === 'disqualified'
+                      ? 'bg-rose-50/40'
+                      : status === 'absent'
+                      ? 'bg-slate-50/90'
+                      : ''
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-slate-900 text-sm">{t.name}</span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {t.reg_number}
+                        </span>
+                        {status === 'active' && scores.final > 0 && (
+                          <span className="text-[11px] font-bold text-blue-600">
+                            {scores.final} pts
+                            {scores.penalty > 0 ? ` (-${scores.penalty})` : ''}
                           </span>
                         )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          disabled={isFinalized}
-                          value={edit.status}
-                          onChange={(e) =>
-                            setStatusEdits((prev) => ({
-                              ...prev,
-                              [t.id]: {
-                                status: e.target.value as 'active' | 'absent' | 'disqualified',
-                                reason: edit.reason,
-                              },
-                            }))
-                          }
-                          className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-semibold text-slate-800 disabled:opacity-50"
-                        >
-                          <option value="active">Active</option>
-                          <option value="absent">Absent / No-Show</option>
-                          <option value="disqualified">Disqualified (DQ)</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-3">
-                        <input
-                          type="text"
-                          disabled={isFinalized || edit.status === 'active'}
-                          value={edit.status === 'active' ? '' : edit.reason}
-                          onChange={(e) =>
-                            setStatusEdits((prev) => ({
-                              ...prev,
-                              [t.id]: { status: edit.status, reason: e.target.value },
-                            }))
-                          }
-                          placeholder={
-                            edit.status === 'disqualified'
-                              ? 'e.g. Plagiarism / Rule violation'
-                              : edit.status === 'absent'
-                              ? 'e.g. Did not check in'
-                              : '—'
-                          }
-                          className="w-full min-w-[160px] px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
-                        />
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        {isDirty ? (
-                          <button
-                            type="button"
-                            disabled={isFinalized || savingStatusTeamId === t.id}
-                            onClick={() => handleSaveTeamStatus(t.id, edit.status, edit.reason)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-blue-600 text-white rounded-lg text-[11px] font-bold disabled:opacity-50"
-                          >
-                            {savingStatusTeamId === t.id && (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            )}
-                            Save
-                          </button>
-                        ) : currentStatus !== 'active' ? (
-                          <button
-                            type="button"
-                            disabled={isFinalized || savingStatusTeamId === t.id}
-                            onClick={() => handleSaveTeamStatus(t.id, 'active', '')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold disabled:opacity-50"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            Restore
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-emerald-600 font-semibold">Active</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                      </div>
+                      {status !== 'active' && (
+                        <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                          <span>{t.status_reason || 'No reason added'}</span>
+                          {!isFinalized && !isEditingNote && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNoteTeamId(t.id);
+                                setNoteDraft(t.status_reason || '');
+                              }}
+                              className="text-blue-600 font-semibold hover:underline"
+                            >
+                              {t.status_reason ? 'Edit note' : '+ Add note'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* One-click status pills */}
+                    <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl gap-1 shrink-0 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        disabled={isFinalized || isBusy || status === 'active'}
+                        onClick={() => handleSetTeamStatus(t.id, 'active', '')}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                          status === 'active'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-white'
+                        } disabled:opacity-90`}
+                      >
+                        <CheckCircle2 className="w-3 h-3" /> Active
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isFinalized || isBusy || status === 'absent'}
+                        onClick={() =>
+                          handleSetTeamStatus(t.id, 'absent', t.status_reason || '')
+                        }
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                          status === 'absent'
+                            ? 'bg-slate-700 text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-white'
+                        } disabled:opacity-90`}
+                      >
+                        <UserX className="w-3 h-3" /> Absent
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isFinalized || isBusy || status === 'disqualified'}
+                        onClick={() =>
+                          handleSetTeamStatus(t.id, 'disqualified', t.status_reason || '')
+                        }
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                          status === 'disqualified'
+                            ? 'bg-rose-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-white'
+                        } disabled:opacity-90`}
+                      >
+                        <Ban className="w-3 h-3" /> DQ
+                      </button>
+
+                      {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 mx-1" />}
+                    </div>
+                  </div>
+
+                  {/* Optional inline reason editor */}
+                  {isEditingNote && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={noteDraft}
+                        onChange={(e) => setNoteDraft(e.target.value)}
+                        placeholder={
+                          status === 'disqualified'
+                            ? 'Reason (e.g. Plagiarism / rule violation)'
+                            : 'Note (e.g. Did not arrive at check-in)'
+                        }
+                        className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSetTeamStatus(t.id, status, noteDraft)}
+                        className="px-3 py-1.5 bg-slate-900 hover:bg-blue-600 text-white rounded-lg text-xs font-bold"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNoteTeamId(null);
+                          setNoteDraft('');
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
     </div>
   );
 };

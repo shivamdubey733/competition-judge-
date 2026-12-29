@@ -555,7 +555,7 @@ export default function CompetitionHubPage() {
             { key: 'teams', label: `Teams (${teams.length})`, icon: Users2 },
             { key: 'judges', label: `Judges Panel (${judges.length})`, icon: Scale },
             { key: 'criteria', label: `Criteria (${criteria.length} - ${totalMaxMarks} Pts)`, icon: Trophy },
-            { key: 'penalties', label: `Penalties & Status${penalties.length > 0 ? ` (${penalties.length})` : ''}`, icon: AlertTriangle },
+            { key: 'penalties', label: `Penalties${penalties.length > 0 ? ` (${penalties.length})` : ''}`, icon: AlertTriangle },
             { key: 'matrix', label: 'Live Scoring Matrix', icon: Table },
           ].map((tab) => {
             const Icon = tab.icon;
