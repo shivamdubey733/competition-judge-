@@ -205,12 +205,28 @@ export default function CompetitionHubPage() {
   const handleToggleRegistration = async () => {
     const currentlyOpen = Boolean(data?.competition?.is_registration_open);
     const nextState = !currentlyOpen;
+    const compStatus = data?.competition?.status;
+    const compFinalized = Boolean(data?.competition?.is_finalized);
+
+    // If enabling registration on a Completed/Locked competition, reopen it too after confirmation
+    if (nextState && (compStatus === 'Completed' || compFinalized)) {
+      const ok = confirm(
+        'This competition is currently marked Completed or Scores Locked, which blocks the registration form.\n\nReopen the competition (set status to Active & unlock scores) and open team self-registration?'
+      );
+      if (!ok) return;
+    }
+
     setIsTogglingReg(true);
     try {
+      const payload =
+        nextState && (compStatus === 'Completed' || compFinalized)
+          ? { is_registration_open: true, status: 'Active', is_finalized: false }
+          : { is_registration_open: nextState };
+
       const res = await fetch(`/api/competitions/${competitionId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_registration_open: nextState }),
+        body: JSON.stringify(payload),
       });
       const resData = await res.json();
       if (!res.ok) throw new Error(resData.error || 'Failed to update registration status');
@@ -408,11 +424,14 @@ export default function CompetitionHubPage() {
   }
 
   const { competition, teams, criteria, judges, totalMaxMarks } = data;
-  const registrationUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/register/${competitionId}`
-      : `https://competition-judge-nu.vercel.app/register/${competitionId}`;
+  const publicBaseUrl = (
+    process.env.NEXT_PUBLIC_APP_URL || 'https://competition-judge-nu.vercel.app'
+  ).replace(/\/+$/, '');
+  const registrationUrl = `${publicBaseUrl}/register/${competitionId}`;
   const isRegOpen = Boolean(competition.is_registration_open);
+  const isEventClosedForReg =
+    competition.status === 'Completed' || Boolean(competition.is_finalized);
+  const isRegActuallyLive = isRegOpen && !isEventClosedForReg;
 
   const handleCopyRegistrationUrl = () => {
     navigator.clipboard.writeText(registrationUrl);
@@ -721,80 +740,91 @@ export default function CompetitionHubPage() {
             </div>
 
             {/* Public Self-Registration Link & QR Banner */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1.5 min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
-                    <Link2 className="w-4 h-4 text-blue-600" />
-                    Public Team Self-Registration Link
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                      isRegOpen && competition.status !== 'Completed' && !competition.is_finalized
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-slate-100 text-slate-600 border border-slate-200'
-                    }`}
-                  >
-                    {isRegOpen && competition.status !== 'Completed' && !competition.is_finalized
-                      ? 'Open for Signups'
-                      : 'Closed'}
-                  </span>
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                      <Link2 className="w-4 h-4 text-blue-600" />
+                      Public Team Self-Registration Link
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                        isRegActuallyLive
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                      }`}
+                    >
+                      {isRegActuallyLive ? 'Open for Signups' : 'Closed'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 max-w-xl">
+                    <span className="text-xs font-mono text-slate-700 truncate flex-1">
+                      {registrationUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyRegistrationUrl}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700 shrink-0"
+                    >
+                      {isRegLinkCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" /> Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 max-w-xl">
-                  <span className="text-xs font-mono text-slate-700 truncate flex-1">
-                    {registrationUrl}
-                  </span>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={handleCopyRegistrationUrl}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-700 shrink-0"
+                    onClick={() => setIsQrModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors"
                   >
-                    {isRegLinkCopied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" /> Copy
-                      </>
-                    )}
+                    <QrCode className="w-3.5 h-3.5" />
+                    QR Code
+                  </button>
+                  <a
+                    href={registrationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Open Form
+                  </a>
+                  <button
+                    type="button"
+                    disabled={isTogglingReg}
+                    onClick={handleToggleRegistration}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors disabled:opacity-50 ${
+                      isRegActuallyLive
+                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    {isTogglingReg && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {isRegActuallyLive ? 'Close Registration' : 'Open Registration'}
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsQrModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  QR Code
-                </button>
-                <a
-                  href={`/register/${competitionId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Open Form
-                </a>
-                <button
-                  type="button"
-                  disabled={isTogglingReg}
-                  onClick={handleToggleRegistration}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors disabled:opacity-50 ${
-                    isRegOpen
-                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  }`}
-                >
-                  {isTogglingReg && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {isRegOpen ? 'Close Registration' : 'Open Registration'}
-                </button>
-              </div>
+              {isEventClosedForReg && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span>
+                    <strong>Why the form shows &ldquo;Registration Closed&rdquo;:</strong> This competition is currently marked{' '}
+                    <strong>{competition.status}</strong>
+                    {competition.is_finalized ? ' with scores locked' : ''}. Click{' '}
+                    <strong>Open Registration</strong> to automatically reopen it for team signups.
+                  </span>
+                </div>
+              )}
             </div>
 
             {teams.length === 0 ? (
