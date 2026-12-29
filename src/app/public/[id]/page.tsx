@@ -99,6 +99,8 @@ export default function PublicCompetitionLeaderboardPage() {
       team_name: team.team_name,
       reg_number: team.reg_number,
       description: team.description || '',
+      participation_status: 'active',
+      status_reason: '',
       judge_scores: (team.judge_scores || []).map((js: any, idx: number) => ({
         judge_id: idx + 1,
         judge_name: js.judge_name,
@@ -109,6 +111,9 @@ export default function PublicCompetitionLeaderboardPage() {
         submitted_at: null,
         criterion_scores: {},
       })),
+      gross_score: team.gross_score ?? team.final_score,
+      penalty_marks: team.penalty_marks ?? 0,
+      penalties: [],
       final_score: team.final_score,
       average_score: team.average_score,
       evaluated_judges_count: team.judge_scores?.length || 0,
@@ -275,6 +280,11 @@ export default function PublicCompetitionLeaderboardPage() {
                         <span className="text-[10px] text-slate-400 block font-normal">
                           / {leaderboard.max_possible_final_score}
                         </span>
+                        {Number(team.penalty_marks) > 0 && (
+                          <span className="inline-block mt-0.5 text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-full">
+                            -{team.penalty_marks} penalty
+                          </span>
+                        )}
                       </td>
 
                       {/* Average */}

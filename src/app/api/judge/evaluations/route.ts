@@ -99,6 +99,8 @@ export async function GET(request: Request) {
 
     const teamsWithEvaluations = teams.map((team) => ({
       ...team,
+      participation_status: team.participation_status || 'active',
+      status_reason: team.status_reason || '',
       evaluation: evalMap[team.id] || {
         id: null,
         status: 'pending',
@@ -109,8 +111,9 @@ export async function GET(request: Request) {
       },
     }));
 
-    const evaluatedCount = judgeEvaluations.filter((e) => e.status === 'submitted').length;
-    const totalTeams = teams.length;
+    const activeTeams = teamsWithEvaluations.filter((t) => t.participation_status === 'active');
+    const evaluatedCount = activeTeams.filter((t) => t.evaluation?.status === 'submitted').length;
+    const totalTeams = activeTeams.length;
     const pendingCount = Math.max(0, totalTeams - evaluatedCount);
 
     return NextResponse.json({
@@ -184,6 +187,22 @@ export async function POST(request: Request) {
         { error: 'This competition has been finalized by the administrator. Scores are locked.' },
         { status: 403 }
       );
+    }
+
+    if (teamSnap.exists) {
+      const teamData = teamSnap.data() as TeamDoc;
+      if (teamData.participation_status === 'absent') {
+        return NextResponse.json(
+          { error: 'This team is marked Absent / No-Show and does not require evaluation.' },
+          { status: 403 }
+        );
+      }
+      if (teamData.participation_status === 'disqualified') {
+        return NextResponse.json(
+          { error: 'This team has been disqualified and is locked from scoring.' },
+          { status: 403 }
+        );
+      }
     }
 
     const existingEval = existingSnap.exists ? (existingSnap.data() as EvaluationDoc) : null;

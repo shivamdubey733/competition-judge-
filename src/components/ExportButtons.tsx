@@ -21,13 +21,23 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({ summary, showJudge
 
       // Prepare Leaderboard sheet
       const leaderboardData = summary.results.map((r) => {
+        const pStatus = r.participation_status || 'active';
+        const isInactive = pStatus !== 'active';
         const row: Record<string, any> = {
-          Rank: r.rank,
+          Rank: isInactive ? '—' : r.rank,
           'Team Name': r.team_name,
           'Registration Number': r.reg_number,
-          'Final Score': r.final_score,
-          'Average Score': r.average_score,
-          'Fully Evaluated': r.is_fully_evaluated ? 'Yes' : 'No',
+          Status: pStatus === 'disqualified' ? 'Disqualified' : pStatus === 'absent' ? 'Absent' : r.is_fully_evaluated ? 'Completed' : 'Pending',
+          'Gross Score': r.gross_score ?? r.final_score,
+          Penalty: r.penalty_marks > 0 ? -r.penalty_marks : 0,
+          'Penalty / Status Notes': [
+            r.status_reason || '',
+            ...(r.penalties || []).map((p) => `-${p.marks} ${p.category}${p.reason ? ` (${p.reason})` : ''}`),
+          ]
+            .filter(Boolean)
+            .join('; '),
+          'Final Score': isInactive ? '—' : r.final_score,
+          'Average Score': isInactive ? '—' : r.average_score,
         };
 
         if (showJudgeBreakdown) {
@@ -96,12 +106,14 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({ summary, showJudge
           headers.push(`J${idx + 1}: ${js.judge_name.split(' ')[0]}`);
         });
       }
-      headers.push('Final Score', 'Avg Score', 'Status');
+      headers.push('Penalty', 'Final Score', 'Avg Score', 'Status');
 
       // Table body
       const rows = summary.results.map((r) => {
+        const pStatus = r.participation_status || 'active';
+        const isInactive = pStatus !== 'active';
         const row = [
-          `#${r.rank}${r.is_tied ? ' (T)' : ''}`,
+          isInactive ? '—' : `#${r.rank}${r.is_tied ? ' (T)' : ''}`,
           r.team_name,
           r.reg_number,
         ];
@@ -113,9 +125,16 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({ summary, showJudge
         }
 
         row.push(
-          String(r.final_score),
-          String(r.average_score),
-          r.is_fully_evaluated ? 'Complete' : 'Pending'
+          r.penalty_marks > 0 ? `-${r.penalty_marks}` : '0',
+          isInactive ? '—' : String(r.final_score),
+          isInactive ? '—' : String(r.average_score),
+          pStatus === 'disqualified'
+            ? 'DQ'
+            : pStatus === 'absent'
+            ? 'Absent'
+            : r.is_fully_evaluated
+            ? 'Complete'
+            : 'Pending'
         );
 
         return row;

@@ -27,11 +27,14 @@ export const Podium: React.FC<PodiumProps> = ({ results, maxScore, triggerConfet
     }
   }, [triggerConfetti, results]);
 
-  if (!results || results.length === 0) return null;
+  const rankedTeams = (results || []).filter(
+    (r) => (r.participation_status || 'active') === 'active' && r.rank > 0
+  );
+  if (rankedTeams.length === 0) return null;
 
-  const firstPlace = results[0];
-  const secondPlace = results.length > 1 ? results[1] : null;
-  const thirdPlace = results.length > 2 ? results[2] : null;
+  const firstPlace = rankedTeams[0];
+  const secondPlace = rankedTeams.length > 1 ? rankedTeams[1] : null;
+  const thirdPlace = rankedTeams.length > 2 ? rankedTeams[2] : null;
 
   return (
     <div className="bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 rounded-2xl p-6 sm:p-8 text-white shadow-xl border border-slate-800 my-6">

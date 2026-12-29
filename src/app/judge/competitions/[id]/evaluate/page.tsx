@@ -49,6 +49,8 @@ interface TeamItem {
   name: string;
   reg_number: string;
   description: string;
+  participation_status?: 'active' | 'absent' | 'disqualified';
+  status_reason?: string;
   members?: TeamMember[];
   evaluation: TeamEvaluation;
 }
@@ -250,7 +252,7 @@ export default function JudgeEvaluationPage() {
       setMessage(null);
 
       for (const t of teams) {
-        if (t.evaluation.status !== 'submitted') {
+        if ((t.participation_status || 'active') === 'active' && t.evaluation.status !== 'submitted') {
           const draft = draftState[t.id];
           if (draft) {
             await fetch('/api/judge/evaluations', {
@@ -468,9 +470,13 @@ export default function JudgeEvaluationPage() {
                   </tr>
                 ) : (
                   teams.map((team) => {
+                    const pStatus = team.participation_status || 'active';
+                    const isAbsent = pStatus === 'absent';
+                    const isDisqualified = pStatus === 'disqualified';
+                    const isInactiveTeam = isAbsent || isDisqualified;
                     const isSubmitted = team.evaluation?.status === 'submitted';
                     const isDraft = team.evaluation?.status === 'draft';
-                    const isLocked = isSubmitted || Boolean(competition?.is_finalized);
+                    const isLocked = isInactiveTeam || isSubmitted || Boolean(competition?.is_finalized);
                     const teamDraft = draftState[team.id] || { scores: {}, feedback: '' };
                     const liveTotal = calculateLiveTotal(team.id);
 
@@ -480,7 +486,15 @@ export default function JudgeEvaluationPage() {
                       <React.Fragment key={team.id}>
                         <tr
                           className={`hover:bg-slate-50/70 transition-colors ${
-                            isSubmitted ? 'bg-emerald-50/20' : isDraft ? 'bg-amber-50/20' : ''
+                            isDisqualified
+                              ? 'bg-rose-50/40'
+                              : isAbsent
+                              ? 'bg-slate-100/60 opacity-80'
+                              : isSubmitted
+                              ? 'bg-emerald-50/20'
+                              : isDraft
+                              ? 'bg-amber-50/20'
+                              : ''
                           }`}
                         >
                           {/* Team Details */}
@@ -573,7 +587,15 @@ export default function JudgeEvaluationPage() {
 
                           {/* Evaluation Status Badge */}
                           <td className="py-3 px-3 text-center">
-                            {isSubmitted ? (
+                            {isDisqualified ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                                Disqualified
+                              </span>
+                            ) : isAbsent ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-600 border border-slate-300">
+                                Absent
+                              </span>
+                            ) : isSubmitted ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                                 Submitted
@@ -592,7 +614,15 @@ export default function JudgeEvaluationPage() {
 
                           {/* Actions: Save Draft / Submit */}
                           <td className="py-3 px-4 text-right">
-                            {isLocked ? (
+                            {isAbsent ? (
+                              <span className="text-[11px] font-semibold text-slate-500">
+                                No Scoring Needed
+                              </span>
+                            ) : isDisqualified ? (
+                              <span className="text-[11px] font-semibold text-rose-600">
+                                Excluded (DQ)
+                              </span>
+                            ) : isLocked ? (
                               <div className="flex items-center justify-end gap-1.5 text-xs text-slate-400 font-semibold">
                                 <Lock className="w-3.5 h-3.5" />
                                 <span>Locked</span>

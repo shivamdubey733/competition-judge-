@@ -295,6 +295,7 @@ export async function DELETE(
       ),
       deleteWhere(COLLECTIONS.COMPETITION_JUDGES, 'competition_id', competitionId),
       deleteWhere(COLLECTIONS.JUDGING_CRITERIA, 'competition_id', competitionId),
+      deleteWhere(COLLECTIONS.TEAM_PENALTIES, 'competition_id', competitionId),
       deleteWhere(COLLECTIONS.ACTIVITY_LOGS, 'competition_id', competitionId),
       compRef.delete(),
     ]);

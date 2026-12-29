@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { AdminSidebar } from '@/components/AdminSidebar';
 import { StatusBadge } from '@/components/StatusBadge';
 import { QrCodeModal } from '@/components/QrCodeModal';
+import { PenaltiesAndStatusTab } from '@/components/PenaltiesAndStatusTab';
 import {
   Trophy,
   Users2,
@@ -32,6 +33,7 @@ import {
   Check,
   QrCode,
   ExternalLink,
+  AlertTriangle,
 } from 'lucide-react';
 
 export default function CompetitionHubPage() {
@@ -41,9 +43,10 @@ export default function CompetitionHubPage() {
 
   const competitionId = Number(id);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'teams' | 'judges' | 'criteria' | 'matrix'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'teams' | 'judges' | 'criteria' | 'penalties' | 'matrix'>('overview');
   const [data, setData] = useState<any>(null);
   const [resultsData, setResultsData] = useState<any>(null);
+  const [penalties, setPenalties] = useState<any[]>([]);
   const [availableJudges, setAvailableJudges] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState<string | null>(null);
@@ -89,10 +92,11 @@ export default function CompetitionHubPage() {
   const loadCompetitionData = async (silent = false) => {
     try {
       if (!silent) setIsLoading(true);
-      const [res, jRes, rRes] = await Promise.all([
+      const [res, jRes, rRes, pRes] = await Promise.all([
         fetch(`/api/competitions/${competitionId}`),
         fetch(`/api/competitions/${competitionId}/judges`),
         fetch(`/api/competitions/${competitionId}/results`),
+        fetch(`/api/competitions/${competitionId}/penalties`),
       ]);
 
       if (res.status === 403) {
@@ -105,10 +109,11 @@ export default function CompetitionHubPage() {
         throw new Error('Failed to load competition');
       }
 
-      const [json, jJson, rJson] = await Promise.all([
+      const [json, jJson, rJson, pJson] = await Promise.all([
         res.json(),
         jRes.ok ? jRes.json() : Promise.resolve({ availableJudges: [] }),
         rRes.ok ? rRes.json() : Promise.resolve({ results: null }),
+        pRes.ok ? pRes.json() : Promise.resolve({ penalties: [] }),
       ]);
 
       setData(json);
@@ -125,6 +130,7 @@ export default function CompetitionHubPage() {
       });
       setAvailableJudges(jJson.availableJudges || []);
       setResultsData(rJson.results || null);
+      setPenalties(pJson.penalties || []);
     } catch (e: any) {
       setMessage({ text: e.message || 'Error loading details', type: 'error' });
     } finally {
@@ -549,6 +555,7 @@ export default function CompetitionHubPage() {
             { key: 'teams', label: `Teams (${teams.length})`, icon: Users2 },
             { key: 'judges', label: `Judges Panel (${judges.length})`, icon: Scale },
             { key: 'criteria', label: `Criteria (${criteria.length} - ${totalMaxMarks} Pts)`, icon: Trophy },
+            { key: 'penalties', label: `Penalties & Status${penalties.length > 0 ? ` (${penalties.length})` : ''}`, icon: AlertTriangle },
             { key: 'matrix', label: 'Live Scoring Matrix', icon: Table },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1159,6 +1166,19 @@ export default function CompetitionHubPage() {
           </div>
         )}
 
+        {/* TAB 4.5: PENALTIES, ABSENT & DISQUALIFIED */}
+        {activeTab === 'penalties' && (
+          <PenaltiesAndStatusTab
+            competitionId={competitionId}
+            isFinalized={Boolean(competition.is_finalized)}
+            teams={teams}
+            penalties={penalties}
+            resultsData={resultsData}
+            onRefresh={() => loadCompetitionData(true)}
+            onNotify={(msg) => setMessage(msg)}
+          />
+        )}
+
         {/* TAB 5: LIVE SCORING MATRIX */}
         {activeTab === 'matrix' && (
           <div className="space-y-6">
@@ -1206,18 +1226,29 @@ export default function CompetitionHubPage() {
                             Judge {idx + 1}: {js.judge_name}
                           </th>
                         ))}
-                        <th className="px-4 py-3 text-right">Combined Final Score</th>
+                        <th className="px-4 py-3 text-center">Penalty</th>
+                        <th className="px-4 py-3 text-right">Final Score</th>
                         <th className="px-4 py-3 text-center">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-medium">
-                      {resultsData.results.map((r: any) => (
-                        <tr key={r.team_id} className="hover:bg-slate-50/80 transition-colors">
+                      {resultsData.results.map((r: any) => {
+                        const pStatus = r.participation_status || 'active';
+                        const isInactive = pStatus !== 'active';
+                        return (
+                        <tr key={r.team_id} className={pStatus === 'disqualified' ? 'bg-rose-50/40' : pStatus === 'absent' ? 'bg-slate-50/80 opacity-80' : 'hover:bg-slate-50/80 transition-colors'}>
                           <td className="px-4 py-3 font-mono font-black text-slate-900">
-                            #{r.rank} {r.is_tied && <span className="text-amber-600 text-[10px]">(Tied)</span>}
+                            {isInactive ? (
+                              <span className="text-slate-400">—</span>
+                            ) : (
+                              <>#{r.rank} {r.is_tied && <span className="text-amber-600 text-[10px]">(Tied)</span>}</>
+                            )}
                           </td>
                           <td className="px-4 py-3 font-extrabold text-slate-900">
                             {r.team_name}
+                            {r.status_reason && isInactive && (
+                              <span className="block text-[10px] font-normal text-slate-500">{r.status_reason}</span>
+                            )}
                           </td>
                           <td className="px-4 py-3 font-mono text-slate-500">
                             {r.reg_number}
@@ -1243,16 +1274,47 @@ export default function CompetitionHubPage() {
                                 </span>
                               ) : (
                                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-400 text-[10px]">
-                                  Pending
+                                  {pStatus === 'absent' ? 'Skipped' : 'Pending'}
                                 </span>
                               )}
                             </td>
                           ))}
+                          <td className="px-4 py-3 text-center">
+                            {r.penalty_marks > 0 ? (
+                              <span
+                                className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-black text-[11px]"
+                                title={(r.penalties || []).map((p: any) => `-${p.marks} ${p.category}`).join(', ')}
+                              >
+                                -{r.penalty_marks}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-right font-black text-slate-900 text-base">
-                            {r.final_score}
+                            {isInactive ? (
+                              <span className="text-xs text-slate-400">—</span>
+                            ) : (
+                              <>
+                                {r.final_score}
+                                {r.penalty_marks > 0 && (
+                                  <span className="block text-[10px] font-normal text-slate-400">
+                                    Gross {r.gross_score}
+                                  </span>
+                                )}
+                              </>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-center">
-                            {r.is_fully_evaluated ? (
+                            {pStatus === 'disqualified' ? (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">
+                                Disqualified
+                              </span>
+                            ) : pStatus === 'absent' ? (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-bold uppercase">
+                                Absent
+                              </span>
+                            ) : r.is_fully_evaluated ? (
                               <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
                                 Complete
                               </span>
@@ -1263,7 +1325,8 @@ export default function CompetitionHubPage() {
                             )}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

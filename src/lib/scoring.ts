@@ -8,6 +8,7 @@ import {
   JudgeDoc,
   JudgingCriterionDoc,
   TeamDoc,
+  TeamPenaltyDoc,
   UserDoc,
 } from './db';
 
@@ -29,12 +30,25 @@ export interface JudgeScoreRecord {
   criterion_scores: Record<number, number>;
 }
 
+export interface TeamPenaltySummary {
+  id: number;
+  category: string;
+  marks: number;
+  reason: string;
+  created_at: string;
+}
+
 export interface TeamResult {
   team_id: number;
   team_name: string;
   reg_number: string;
   description: string;
+  participation_status: 'active' | 'absent' | 'disqualified';
+  status_reason: string;
   judge_scores: JudgeScoreRecord[];
+  gross_score: number;
+  penalty_marks: number;
+  penalties: TeamPenaltySummary[];
   final_score: number;
   average_score: number;
   evaluated_judges_count: number;
@@ -68,12 +82,13 @@ export async function calculateCompetitionResults(
   const db = getDb();
 
   // Fetch core competition docs in parallel
-  const [compSnap, criteriaSnap, cjSnap, teamsSnap, evalsSnap] = await Promise.all([
+  const [compSnap, criteriaSnap, cjSnap, teamsSnap, evalsSnap, penaltiesSnap] = await Promise.all([
     db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get(),
     db.collection(COLLECTIONS.JUDGING_CRITERIA).where('competition_id', '==', competitionId).get(),
     db.collection(COLLECTIONS.COMPETITION_JUDGES).where('competition_id', '==', competitionId).get(),
     db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
     db.collection(COLLECTIONS.EVALUATIONS).where('competition_id', '==', competitionId).get(),
+    db.collection(COLLECTIONS.TEAM_PENALTIES).where('competition_id', '==', competitionId).get(),
   ]);
 
   if (!compSnap.exists) {
@@ -165,34 +180,51 @@ export async function calculateCompetitionResults(
     evalMap[`${e.team_id}:${e.judge_id}`] = e;
   }
 
+  // Group penalties by team_id
+  const penaltiesByTeam = new Map<number, TeamPenaltySummary[]>();
+  for (const d of penaltiesSnap.docs) {
+    const p = d.data() as TeamPenaltyDoc;
+    const list = penaltiesByTeam.get(p.team_id) || [];
+    list.push({
+      id: p.id,
+      category: p.category,
+      marks: Number(p.marks) || 0,
+      reason: p.reason || '',
+      created_at: p.created_at,
+    });
+    penaltiesByTeam.set(p.team_id, list);
+  }
+
+  // Only ACTIVE teams count toward required evaluation progress
+  const activeTeamsCount = teams.filter(
+    (t) => (t.participation_status || 'active') === 'active'
+  ).length;
   const totalJudgesCount = assignedJudges.length;
-  const totalRequiredEvaluations = teams.length * totalJudgesCount;
+  const totalRequiredEvaluations = activeTeamsCount * totalJudgesCount;
   let totalSubmittedEvaluations = 0;
 
-  const rawResults: Array<{
-    team_id: number;
-    team_name: string;
-    reg_number: string;
-    description: string;
-    judge_scores: JudgeScoreRecord[];
-    final_score: number;
-    average_score: number;
-    evaluated_judges_count: number;
-    total_judges_count: number;
-    is_fully_evaluated: boolean;
-  }> = [];
+  const rawActiveResults: Array<Omit<TeamResult, 'rank' | 'is_tied'>> = [];
+  const rawInactiveResults: Array<Omit<TeamResult, 'rank' | 'is_tied'>> = [];
 
   for (const team of teams) {
+    const participationStatus: 'active' | 'absent' | 'disqualified' =
+      team.participation_status === 'absent' || team.participation_status === 'disqualified'
+        ? team.participation_status
+        : 'active';
+    const statusReason = team.status_reason || '';
+
     const judgeScores: JudgeScoreRecord[] = [];
-    let teamTotalScore = 0;
+    let teamGrossScore = 0;
     let submittedJudgesForTeam = 0;
 
     for (const judge of assignedJudges) {
       const evaluation = evalMap[`${team.id}:${judge.judge_id}`];
       if (evaluation && evaluation.status === 'submitted') {
         submittedJudgesForTeam += 1;
-        totalSubmittedEvaluations += 1;
-        teamTotalScore += Number(evaluation.total_score);
+        if (participationStatus === 'active') {
+          totalSubmittedEvaluations += 1;
+        }
+        teamGrossScore += Number(evaluation.total_score);
 
         judgeScores.push({
           judge_id: judge.judge_id,
@@ -229,42 +261,69 @@ export async function calculateCompetitionResults(
       }
     }
 
+    const teamPenalties = (penaltiesByTeam.get(team.id) || []).sort((a, b) => b.id - a.id);
+    const totalPenalty = Number(
+      teamPenalties.reduce((sum, p) => sum + Number(p.marks || 0), 0).toFixed(2)
+    );
+    const cleanGross = Number(teamGrossScore.toFixed(2));
+    const netFinal = Math.max(0, Number((cleanGross - totalPenalty).toFixed(2)));
+
     const averageScore =
       submittedJudgesForTeam > 0
-        ? Number((teamTotalScore / submittedJudgesForTeam).toFixed(2))
+        ? Number((cleanGross / submittedJudgesForTeam).toFixed(2))
         : 0;
     const isFullyEvaluated =
-      totalJudgesCount > 0 && submittedJudgesForTeam === totalJudgesCount;
+      participationStatus === 'active' &&
+      totalJudgesCount > 0 &&
+      submittedJudgesForTeam === totalJudgesCount;
 
-    rawResults.push({
+    const record: Omit<TeamResult, 'rank' | 'is_tied'> = {
       team_id: team.id,
       team_name: team.name,
       reg_number: team.reg_number,
       description: team.description || '',
+      participation_status: participationStatus,
+      status_reason: statusReason,
       judge_scores: judgeScores,
-      final_score: Number(teamTotalScore.toFixed(2)),
+      gross_score: cleanGross,
+      penalty_marks: totalPenalty,
+      penalties: teamPenalties,
+      final_score: netFinal,
       average_score: averageScore,
       evaluated_judges_count: submittedJudgesForTeam,
       total_judges_count: totalJudgesCount,
       is_fully_evaluated: isFullyEvaluated,
-    });
+    };
+
+    if (participationStatus === 'active') {
+      rawActiveResults.push(record);
+    } else {
+      rawInactiveResults.push(record);
+    }
   }
 
-  rawResults.sort((a, b) => {
+  rawActiveResults.sort((a, b) => {
     if (b.final_score !== a.final_score) return b.final_score - a.final_score;
     if (b.average_score !== a.average_score) return b.average_score - a.average_score;
+    return a.team_name.localeCompare(b.team_name);
+  });
+
+  rawInactiveResults.sort((a, b) => {
+    if (a.participation_status !== b.participation_status) {
+      return a.participation_status === 'disqualified' ? -1 : 1;
+    }
     return a.team_name.localeCompare(b.team_name);
   });
 
   const rankedResults: TeamResult[] = [];
   let currentRank = 1;
 
-  for (let i = 0; i < rawResults.length; i++) {
-    const current = rawResults[i];
+  for (let i = 0; i < rawActiveResults.length; i++) {
+    const current = rawActiveResults[i];
     let isTied = false;
 
     if (i > 0) {
-      const prev = rawResults[i - 1];
+      const prev = rawActiveResults[i - 1];
       if (prev.final_score === current.final_score && current.final_score > 0) {
         currentRank = rankedResults[i - 1].rank;
         isTied = true;
@@ -277,8 +336,8 @@ export async function calculateCompetitionResults(
     }
 
     if (
-      i < rawResults.length - 1 &&
-      rawResults[i + 1].final_score === current.final_score &&
+      i < rawActiveResults.length - 1 &&
+      rawActiveResults[i + 1].final_score === current.final_score &&
       current.final_score > 0
     ) {
       isTied = true;
@@ -291,9 +350,18 @@ export async function calculateCompetitionResults(
     });
   }
 
+  // Append DQ / Absent teams at bottom with no rank (rank = 0)
+  for (const inactive of rawInactiveResults) {
+    rankedResults.push({
+      ...inactive,
+      rank: 0,
+      is_tied: false,
+    });
+  }
+
   const isProvisional =
     totalRequiredEvaluations > 0 && totalSubmittedEvaluations < totalRequiredEvaluations;
-  const pendingCount = totalRequiredEvaluations - totalSubmittedEvaluations;
+  const pendingCount = Math.max(0, totalRequiredEvaluations - totalSubmittedEvaluations);
   const completionPct =
     totalRequiredEvaluations > 0
       ? Math.round((totalSubmittedEvaluations / totalRequiredEvaluations) * 100)

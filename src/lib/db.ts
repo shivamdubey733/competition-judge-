@@ -13,6 +13,7 @@ export const COLLECTIONS = {
   EVALUATIONS: 'evaluations',
   EVALUATION_SCORES: 'evaluation_scores',
   TEAM_MEMBERS: 'team_members',
+  TEAM_PENALTIES: 'team_penalties',
   ACTIVITY_LOGS: 'activity_logs',
   ADMIN_OTPS: 'admin_otps',
 } as const;
@@ -54,8 +55,22 @@ export interface TeamDoc {
   reg_number: string;
   description: string;
   contact_email: string;
+  participation_status?: 'active' | 'absent' | 'disqualified';
+  status_reason?: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface TeamPenaltyDoc {
+  id: number;
+  competition_id: number;
+  team_id: number;
+  category: string;
+  marks: number;
+  reason: string;
+  created_by: number;
+  created_by_name: string;
+  created_at: string;
 }
 
 export interface JudgeDoc {
@@ -304,6 +319,7 @@ export async function seedDatabase(resetFirst = false): Promise<void> {
     [COLLECTIONS.JUDGING_CRITERIA]: 0,
     [COLLECTIONS.TEAMS]: 0,
     [COLLECTIONS.TEAM_MEMBERS]: 0,
+    [COLLECTIONS.TEAM_PENALTIES]: 0,
     [COLLECTIONS.EVALUATIONS]: 0,
     [COLLECTIONS.ACTIVITY_LOGS]: 0,
   };

@@ -50,8 +50,14 @@ export async function GET() {
         const comp = compsMap.get(cj.competition_id);
         if (!comp) return null;
 
-        const total_teams = teams.filter((t) => t.competition_id === comp.id).length;
-        const compEvals = myEvals.filter((e) => e.competition_id === comp.id);
+        const activeCompTeams = teams.filter(
+          (t) => t.competition_id === comp.id && (t.participation_status || 'active') === 'active'
+        );
+        const activeTeamIds = new Set(activeCompTeams.map((t) => t.id));
+        const total_teams = activeCompTeams.length;
+        const compEvals = myEvals.filter(
+          (e) => e.competition_id === comp.id && activeTeamIds.has(e.team_id)
+        );
         const evaluated_teams = compEvals.filter((e) => e.status === 'submitted').length;
         const draft_teams = compEvals.filter((e) => e.status === 'draft').length;
         const total_max_marks = criteria

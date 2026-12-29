@@ -351,6 +351,7 @@ export default function CompetitionResultsPage() {
                           </div>
                         </th>
                       ))}
+                      <th className="py-3.5 px-3 text-center min-w-[90px]">Penalty</th>
                       <th className="py-3.5 px-4 text-center min-w-[120px] bg-blue-50/60 text-blue-900">
                         Final Score
                       </th>
@@ -360,14 +361,20 @@ export default function CompetitionResultsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {summary.results.map((team) => {
-                      const isChampion = team.rank === 1 && !summary.is_provisional;
-                      const isTop3 = team.rank <= 3 && !summary.is_provisional;
+                      const pStatus = team.participation_status || 'active';
+                      const isInactive = pStatus !== 'active';
+                      const isChampion = !isInactive && team.rank === 1 && !summary.is_provisional;
+                      const isTop3 = !isInactive && team.rank <= 3 && !summary.is_provisional;
 
                       return (
                         <tr
                           key={team.team_id}
                           className={`hover:bg-slate-50/80 transition-colors ${
-                            isChampion
+                            pStatus === 'disqualified'
+                              ? 'bg-rose-50/40'
+                              : pStatus === 'absent'
+                              ? 'bg-slate-100/60 opacity-80'
+                              : isChampion
                               ? 'bg-amber-50/30 font-medium'
                               : isTop3
                               ? 'bg-slate-50/40'
@@ -376,23 +383,31 @@ export default function CompetitionResultsPage() {
                         >
                           {/* Rank Badge */}
                           <td className="py-4 px-4 text-center">
-                            <span
-                              className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-black text-xs ${
-                                team.rank === 1
-                                  ? 'bg-amber-400 text-slate-950 shadow-sm ring-2 ring-amber-300'
-                                  : team.rank === 2
-                                  ? 'bg-slate-300 text-slate-900 shadow-xs'
-                                  : team.rank === 3
-                                  ? 'bg-amber-700 text-white shadow-xs'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {team.rank}
-                            </span>
-                            {team.is_tied && (
-                              <span className="block text-[10px] text-amber-600 font-bold uppercase mt-0.5">
-                                Tie
+                            {isInactive ? (
+                              <span className="inline-flex items-center justify-center w-8 h-8 rounded-full font-black text-xs bg-slate-200 text-slate-500">
+                                —
                               </span>
+                            ) : (
+                              <>
+                                <span
+                                  className={`inline-flex items-center justify-center w-8 h-8 rounded-full font-black text-xs ${
+                                    team.rank === 1
+                                      ? 'bg-amber-400 text-slate-950 shadow-sm ring-2 ring-amber-300'
+                                      : team.rank === 2
+                                      ? 'bg-slate-300 text-slate-900 shadow-xs'
+                                      : team.rank === 3
+                                      ? 'bg-amber-700 text-white shadow-xs'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {team.rank}
+                                </span>
+                                {team.is_tied && (
+                                  <span className="block text-[10px] text-amber-600 font-bold uppercase mt-0.5">
+                                    Tie
+                                  </span>
+                                )}
+                              </>
                             )}
                           </td>
 
@@ -462,24 +477,70 @@ export default function CompetitionResultsPage() {
                             );
                           })}
 
+                          {/* Penalty */}
+                          <td className="py-4 px-3 text-center">
+                            {team.penalty_marks > 0 ? (
+                              <span
+                                className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black"
+                                title={(team.penalties || [])
+                                  .map((p) => `-${p.marks} ${p.category}${p.reason ? ` (${p.reason})` : ''}`)
+                                  .join('\n')}
+                              >
+                                -{team.penalty_marks}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-300">—</span>
+                            )}
+                          </td>
+
                           {/* Final Score */}
                           <td className="py-4 px-4 text-center bg-blue-50/50">
-                            <span className="text-lg font-black text-blue-700">
-                              {team.final_score}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block font-normal">
-                              / {summary.max_possible_final_score}
-                            </span>
+                            {isInactive ? (
+                              <span className="text-xs font-bold text-slate-400">—</span>
+                            ) : (
+                              <>
+                                <span className="text-lg font-black text-blue-700">
+                                  {team.final_score}
+                                </span>
+                                <span className="text-[10px] text-slate-400 block font-normal">
+                                  {team.penalty_marks > 0
+                                    ? `Gross ${team.gross_score} / ${summary.max_possible_final_score}`
+                                    : `/ ${summary.max_possible_final_score}`}
+                                </span>
+                              </>
+                            )}
                           </td>
 
                           {/* Average Score */}
                           <td className="py-4 px-3 text-center text-xs font-bold text-slate-700">
-                            {team.average_score}
+                            {isInactive ? '—' : team.average_score}
                           </td>
 
                           {/* Status */}
                           <td className="py-4 px-4 text-center">
-                            {team.is_fully_evaluated ? (
+                            {pStatus === 'disqualified' ? (
+                              <div>
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                                  Disqualified
+                                </span>
+                                {team.status_reason && (
+                                  <span className="block text-[10px] text-rose-600 mt-0.5 max-w-[140px] mx-auto truncate" title={team.status_reason}>
+                                    {team.status_reason}
+                                  </span>
+                                )}
+                              </div>
+                            ) : pStatus === 'absent' ? (
+                              <div>
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-600 border border-slate-300">
+                                  Absent
+                                </span>
+                                {team.status_reason && (
+                                  <span className="block text-[10px] text-slate-500 mt-0.5 max-w-[140px] mx-auto truncate" title={team.status_reason}>
+                                    {team.status_reason}
+                                  </span>
+                                )}
+                              </div>
+                            ) : team.is_fully_evaluated ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                                 Completed

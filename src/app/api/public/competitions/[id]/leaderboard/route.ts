@@ -31,21 +31,28 @@ export async function GET(
 
     const results = await calculateCompetitionResults(competitionId);
 
+    // Public view hides Absent / Disqualified teams and private penalty reasons
+    const activeRanked = results.results.filter(
+      (r) => (r.participation_status || 'active') === 'active'
+    );
+
     const publicResults = {
       competition_id: results.competition_id,
       competition_name: results.competition_name,
       status: results.status,
       is_finalized: results.is_finalized,
       is_provisional: results.is_provisional,
-      total_teams: results.total_teams,
+      total_teams: activeRanked.length,
       total_judges: results.total_judges,
       max_possible_final_score: results.max_possible_final_score,
       criteria: results.criteria,
-      leaderboard: results.results.map((r) => ({
+      leaderboard: activeRanked.map((r) => ({
         rank: r.rank,
         team_name: r.team_name,
         reg_number: r.reg_number,
         description: r.description,
+        gross_score: r.gross_score,
+        penalty_marks: r.penalty_marks,
         final_score: r.final_score,
         average_score: r.average_score,
         is_tied: r.is_tied,

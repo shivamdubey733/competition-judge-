@@ -298,6 +298,7 @@ export async function DELETE(
     const deletedEvalIds = await deleteWhere(COLLECTIONS.EVALUATIONS, 'team_id', teamId);
     await Promise.all([
       deleteWhere(COLLECTIONS.TEAM_MEMBERS, 'team_id', teamId),
+      deleteWhere(COLLECTIONS.TEAM_PENALTIES, 'team_id', teamId),
       ...deletedEvalIds.map((eid) =>
         deleteWhere(COLLECTIONS.EVALUATION_SCORES, 'evaluation_id', eid)
       ),
