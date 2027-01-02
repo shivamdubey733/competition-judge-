@@ -5,8 +5,7 @@ import { Download, FileSpreadsheet, Printer, Loader2 } from 'lucide-react';
 import { CompetitionResultsSummary } from '@/lib/scoring';
 import {
   formatAdminFooterText,
-  HEADER_IMAGE_ASPECT,
-  loadHeaderBanner,
+  loadTrophyLogo,
 } from '@/lib/document-branding';
 import * as XLSX from 'xlsx';
 
@@ -175,10 +174,10 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({ summary, showJudge
   const handleExportPdf = async () => {
     try {
       setIsExportingPdf(true);
-      const [{ jsPDF }, autoTableModule, banner] = await Promise.all([
+      const [{ jsPDF }, autoTableModule, logo] = await Promise.all([
         import('jspdf'),
         import('jspdf-autotable'),
-        loadHeaderBanner(),
+        loadTrophyLogo(),
       ]);
       const autoTable = (autoTableModule as any).default || autoTableModule;
 
@@ -188,25 +187,55 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({ summary, showJudge
       const marginX = 12;
       const usableWidth = pageWidth - marginX * 2; // 273mm
 
-      const drawHeaderBanner = () => {
-        // Full-width dark navy strip matching email header background (#0F1A2E)
-        const barHeight = 24;
-        doc.setFillColor(15, 26, 46);
-        doc.rect(marginX, 7, usableWidth, barHeight, 'F');
+      const drawLetterheadHeader = () => {
+        const topY = 7;
+        const logoSize = 17;
 
-        if (banner.dataUrl) {
-          const imgH = barHeight;
-          const imgW = imgH * HEADER_IMAGE_ASPECT;
-          const imgX = (pageWidth - imgW) / 2;
-          doc.addImage(banner.dataUrl, 'JPEG', imgX, 7, imgW, imgH);
-        } else {
-          doc.setFont('times', 'bold');
-          doc.setFontSize(16);
-          doc.setTextColor(255, 255, 255);
-          doc.text('COMPETITION JUDGE — SMART EVALUATION SYSTEM', pageWidth / 2, 21, {
-            align: 'center',
-          });
+        // Left: Competition Judge trophy badge PNG
+        if (logo.dataUrl) {
+          doc.addImage(logo.dataUrl, 'PNG', marginX, topY, logoSize, logoSize);
         }
+
+        // Left text block: COMPETITION JUDGE + thin rule + Smart Evaluation System
+        const textX = marginX + (logo.dataUrl ? logoSize + 4 : 0);
+        doc.setFont('times', 'bold');
+        doc.setFontSize(17);
+        doc.setTextColor(15, 23, 42);
+        doc.text('COMPETITION JUDGE', textX, topY + 7);
+
+        doc.setDrawColor(51, 65, 85);
+        doc.setLineWidth(0.35);
+        doc.line(textX, topY + 9.2, textX + 69, topY + 9.2);
+
+        doc.setFont('times', 'normal');
+        doc.setFontSize(10.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text('Smart Evaluation System', textX, topY + 14.2);
+
+        // Right: Admin contact details (right-aligned)
+        const rightX = pageWidth - marginX;
+        doc.setFont('times', 'bold');
+        doc.setFontSize(10.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(adminName, rightX, topY + 5.5, { align: 'right' });
+
+        if (adminEmail) {
+          doc.setFont('times', 'normal');
+          doc.setFontSize(10);
+          doc.setTextColor(30, 64, 175);
+          doc.text(adminEmail, rightX, topY + 10.5, { align: 'right' });
+        }
+
+        const thirdLine = summary.venue || 'competition-judge-nu.vercel.app';
+        doc.setFont('times', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text(thirdLine, rightX, topY + (adminEmail ? 15.2 : 10.5), { align: 'right' });
+
+        // Crisp full-width bottom divider rule
+        doc.setDrawColor(15, 23, 42);
+        doc.setLineWidth(0.65);
+        doc.line(marginX, topY + 20.5, pageWidth - marginX, topY + 20.5);
       };
 
       const drawFooter = (pageNum: number, totalPages: number) => {
@@ -231,17 +260,17 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({ summary, showJudge
         );
       };
 
-      // Draw page 1 header banner + big bold Times New Roman title
-      drawHeaderBanner();
+      // Draw page 1 letterhead + big bold Times New Roman title
+      drawLetterheadHeader();
 
       doc.setFont('times', 'bold');
       doc.setFontSize(26);
       doc.setTextColor(15, 23, 42);
       const titleText = summary.competition_name.toUpperCase();
       const titleLines = doc.splitTextToSize(titleText, usableWidth);
-      doc.text(titleLines, pageWidth / 2, 42, { align: 'center' });
+      doc.text(titleLines, pageWidth / 2, 39, { align: 'center' });
 
-      const afterTitleY = 42 + (titleLines.length - 1) * 9.5 + 7;
+      const afterTitleY = 39 + (titleLines.length - 1) * 9.5 + 7;
 
       doc.setFont('times', 'bold');
       doc.setFontSize(13);
@@ -345,7 +374,7 @@ export const ExportButtons: React.FC<ExportButtonsProps> = ({ summary, showJudge
         },
         didDrawPage: (data: any) => {
           if (data.pageNumber > 1) {
-            drawHeaderBanner();
+            drawLetterheadHeader();
           }
         },
       });

@@ -1,42 +1,85 @@
 'use client';
 
 import React from 'react';
-import { HEADER_IMAGE_PATH } from '@/lib/document-branding';
+import { TROPHY_LOGO_SVG } from '@/lib/document-branding';
 
 interface PrintHeaderProps {
   competitionName: string;
   subtitle: string;
   metaLine?: string;
+  adminName?: string;
+  adminEmail?: string;
+  venue?: string;
 }
 
 /**
- * Official Times New Roman document header shown ONLY when printing via browser.
+ * Clean formal letterhead header shown ONLY when printing via browser.
+ * Left: Trophy badge + COMPETITION JUDGE / divider / Smart Evaluation System
+ * Right: Competition creator admin name, email, and venue
  */
 export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
   competitionName,
   subtitle,
   metaLine,
+  adminName = 'Administrator',
+  adminEmail = '',
+  venue = '',
 }) => {
   return (
     <div
       className="hidden print:block w-full mb-5"
       style={{ fontFamily: '"Times New Roman", Times, serif' }}
     >
-      {/* Full-width branded banner matching email header */}
+      {/* Formal White Letterhead Header */}
       <div
-        className="w-full overflow-hidden mb-4 flex items-center justify-center"
-        style={{ backgroundColor: '#0f1a2e' }}
+        className="w-full flex items-center justify-between gap-6 pb-3 mb-4"
+        style={{ borderBottom: '2px solid #0f172a' }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={HEADER_IMAGE_PATH}
-          alt="COMPETITION JUDGE - Smart Evaluation System"
-          className="w-full h-auto max-h-[82px] object-contain block mx-auto"
-        />
+        {/* Left: Trophy Logo + Brand Title */}
+        <div className="flex items-center gap-3.5">
+          <div
+            className="w-14 h-14 shrink-0"
+            dangerouslySetInnerHTML={{ __html: TROPHY_LOGO_SVG }}
+          />
+          <div>
+            <div
+              className="font-bold text-slate-950 uppercase tracking-wider leading-tight pb-1"
+              style={{
+                fontFamily: '"Times New Roman", Times, serif',
+                fontSize: '18pt',
+                borderBottom: '1px solid #334155',
+              }}
+            >
+              COMPETITION JUDGE
+            </div>
+            <div
+              className="text-slate-600 pt-1 tracking-wide"
+              style={{
+                fontFamily: '"Times New Roman", Times, serif',
+                fontSize: '10.5pt',
+              }}
+            >
+              Smart Evaluation System
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Admin Contact Details */}
+        <div
+          className="text-right text-slate-800 leading-snug"
+          style={{
+            fontFamily: '"Times New Roman", Times, serif',
+            fontSize: '10.5pt',
+          }}
+        >
+          <div className="font-bold text-slate-950">{adminName}</div>
+          {adminEmail && <div className="text-blue-900">{adminEmail}</div>}
+          {venue && <div className="text-slate-600">{venue}</div>}
+        </div>
       </div>
 
       {/* Prominent Big Bold Competition Title */}
-      <div className="text-center border-b-2 border-slate-900 pb-3 mb-3">
+      <div className="text-center pb-3 mb-3 border-b border-slate-300">
         <h1
           className="font-bold text-slate-950 uppercase tracking-wide leading-tight"
           style={{

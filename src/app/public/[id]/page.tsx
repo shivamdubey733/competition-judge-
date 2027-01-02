@@ -147,6 +147,9 @@ export default function PublicCompetitionLeaderboardPage() {
         <PrintDocumentHeader
           competitionName={leaderboard.competition_name}
           subtitle={`Official Public Leaderboard (${leaderboard.is_provisional ? 'Provisional' : 'Certified Final'})`}
+          adminName={leaderboard.created_by_name}
+          adminEmail={leaderboard.created_by_email}
+          venue={leaderboard.venue}
           metaLine={[
             leaderboard.event_date ? `Date: ${leaderboard.event_date}` : '',
             leaderboard.venue ? `Venue: ${leaderboard.venue}` : '',

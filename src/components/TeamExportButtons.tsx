@@ -4,8 +4,7 @@ import React, { useState } from 'react';
 import { FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import {
   formatAdminFooterText,
-  HEADER_IMAGE_ASPECT,
-  loadHeaderBanner,
+  loadTrophyLogo,
 } from '@/lib/document-branding';
 import * as XLSX from 'xlsx';
 
@@ -245,7 +244,7 @@ export const TeamExportButtons: React.FC<TeamExportButtonsProps> = ({
     try {
       setExporting('doc');
 
-      const [docx, banner] = await Promise.all([import('docx'), loadHeaderBanner()]);
+      const [docx, logo] = await Promise.all([import('docx'), loadTrophyLogo()]);
       const {
         AlignmentType,
         BorderStyle,
@@ -283,59 +282,153 @@ export const TeamExportButtons: React.FC<TeamExportButtonsProps> = ({
         right: { style: BorderStyle.SINGLE, size: 6, color: '94A3B8' },
       };
 
-      const noBorders = {
-        top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-        bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-        left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-        right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
-      };
+      // Formal White Letterhead Header (matching reference layout):
+      // [Trophy Logo]  COMPETITION JUDGE / divider / Smart Evaluation System   |   Admin Name, Email, Venue
+      const logoColW = 1150;
+      const brandColW = 7394;
+      const adminColW = TOTAL_WIDTH - logoColW - brandColW; // 6000 twips
 
-      // Repeating Header with exact email banner image inside dark navy full-width bar
-      const bannerHeightPx = 80;
-      const bannerWidthPx = Math.round(bannerHeightPx * HEADER_IMAGE_ASPECT);
+      const bottomDivider = {
+        style: BorderStyle.SINGLE,
+        size: 16, // crisp ~2pt bottom letterhead rule
+        color: '0F172A',
+      };
 
       const headerTable = new Table({
         width: { size: TOTAL_WIDTH, type: WidthType.DXA },
         layout: TableLayoutType.FIXED,
-        columnWidths: [TOTAL_WIDTH],
+        columnWidths: [logoColW, brandColW, adminColW],
         rows: [
           new TableRow({
             children: [
+              // Left: Trophy badge icon
               new TableCell({
-                width: { size: TOTAL_WIDTH, type: WidthType.DXA },
-                borders: noBorders,
-                shading: { type: ShadingType.CLEAR, color: 'auto', fill: '0F1A2E' },
-                margins: { top: 60, bottom: 60, left: 100, right: 100 },
+                width: { size: logoColW, type: WidthType.DXA },
+                borders: {
+                  top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  bottom: bottomDivider,
+                  left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                },
+                margins: { top: 40, bottom: 130, left: 0, right: 80 },
                 verticalAlign: VerticalAlign.CENTER,
                 children: [
-                  banner.bytes
+                  logo.bytes
                     ? new Paragraph({
-                        alignment: AlignmentType.CENTER,
+                        alignment: AlignmentType.LEFT,
                         spacing: { before: 0, after: 0 },
                         children: [
                           new ImageRun({
-                            data: banner.bytes,
-                            type: 'jpg',
+                            data: logo.bytes,
+                            type: 'png',
                             transformation: {
-                              width: bannerWidthPx,
-                              height: bannerHeightPx,
+                              width: 60,
+                              height: 60,
                             },
                           }),
                         ],
                       })
-                    : new Paragraph({
-                        alignment: AlignmentType.CENTER,
-                        spacing: { before: 60, after: 60 },
-                        children: [
-                          new TextRun({
-                            text: 'COMPETITION JUDGE — SMART EVALUATION SYSTEM',
-                            font: FONT,
-                            size: 32,
-                            bold: true,
-                            color: 'FFFFFF',
-                          }),
-                        ],
+                    : new Paragraph({ children: [] }),
+                ],
+              }),
+              // Middle: COMPETITION JUDGE + thin line + Smart Evaluation System
+              new TableCell({
+                width: { size: brandColW, type: WidthType.DXA },
+                borders: {
+                  top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  bottom: bottomDivider,
+                  left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                },
+                margins: { top: 40, bottom: 130, left: 40, right: 160 },
+                verticalAlign: VerticalAlign.CENTER,
+                children: [
+                  new Paragraph({
+                    spacing: { before: 0, after: 45 },
+                    border: {
+                      bottom: {
+                        color: '334155',
+                        space: 4,
+                        style: BorderStyle.SINGLE,
+                        size: 6,
+                      },
+                    },
+                    children: [
+                      new TextRun({
+                        text: 'COMPETITION JUDGE',
+                        font: FONT,
+                        size: 36, // 18pt bold
+                        bold: true,
+                        color: '0F172A',
                       }),
+                    ],
+                  }),
+                  new Paragraph({
+                    spacing: { before: 40, after: 0 },
+                    children: [
+                      new TextRun({
+                        text: 'Smart Evaluation System',
+                        font: FONT,
+                        size: 21, // 10.5pt
+                        color: '475569',
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+              // Right: Admin details (right-aligned)
+              new TableCell({
+                width: { size: adminColW, type: WidthType.DXA },
+                borders: {
+                  top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  bottom: bottomDivider,
+                  left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                  right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
+                },
+                margins: { top: 40, bottom: 130, left: 100, right: 0 },
+                verticalAlign: VerticalAlign.CENTER,
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 25 },
+                    children: [
+                      new TextRun({
+                        text: adminName || 'Administrator',
+                        font: FONT,
+                        size: 22, // 11pt bold
+                        bold: true,
+                        color: '0F172A',
+                      }),
+                    ],
+                  }),
+                  ...(adminEmail
+                    ? [
+                        new Paragraph({
+                          alignment: AlignmentType.RIGHT,
+                          spacing: { before: 0, after: 25 },
+                          children: [
+                            new TextRun({
+                              text: adminEmail,
+                              font: FONT,
+                              size: 20, // 10pt
+                              color: '1E40AF',
+                            }),
+                          ],
+                        }),
+                      ]
+                    : []),
+                  new Paragraph({
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: 0, after: 0 },
+                    children: [
+                      new TextRun({
+                        text: venue || 'competition-judge-nu.vercel.app',
+                        font: FONT,
+                        size: 19, // 9.5pt
+                        color: '475569',
+                      }),
+                    ],
+                  }),
                 ],
               }),
             ],
@@ -610,12 +703,12 @@ export const TeamExportButtons: React.FC<TeamExportButtonsProps> = ({
                 }),
               ],
             }),
-            // Team Name & Description
+            // Team Name only (no project name/description underneath)
             new TableCell({
               ...baseCellProps(2),
               children: [
                 new Paragraph({
-                  spacing: { before: 0, after: t.description ? 50 : 0 },
+                  spacing: { before: 0, after: 0 },
                   children: [
                     new TextRun({
                       text: t.name,
@@ -626,22 +719,6 @@ export const TeamExportButtons: React.FC<TeamExportButtonsProps> = ({
                     }),
                   ],
                 }),
-                ...(t.description
-                  ? [
-                      new Paragraph({
-                        spacing: { before: 0, after: 0 },
-                        children: [
-                          new TextRun({
-                            text: t.description,
-                            font: FONT,
-                            size: 19, // 9.5pt italic
-                            italics: true,
-                            color: '475569',
-                          }),
-                        ],
-                      }),
-                    ]
-                  : []),
               ],
             }),
             // College / Institution
@@ -743,8 +820,8 @@ export const TeamExportButtons: React.FC<TeamExportButtonsProps> = ({
                   height: 15840, // 11in (swapped automatically to width in landscape)
                 },
                 margin: {
-                  top: 1750, // room for repeating banner header
-                  header: 320,
+                  top: 1520, // room for repeating letterhead header
+                  header: 340,
                   right: 648,
                   left: 648,
                   bottom: 1000, // room for repeating admin footer
