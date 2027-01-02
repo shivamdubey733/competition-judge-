@@ -9,11 +9,13 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { QrCodeModal } from '@/components/QrCodeModal';
 import { PenaltiesAndStatusTab } from '@/components/PenaltiesAndStatusTab';
 import { TeamExportButtons } from '@/components/TeamExportButtons';
+import { CompetitionMailerTab } from '@/components/CompetitionMailerTab';
 import {
   Trophy,
   Users2,
   Scale,
   Settings,
+  Mail,
   PlusCircle,
   Trash2,
   Edit2,
@@ -44,7 +46,7 @@ export default function CompetitionHubPage() {
 
   const competitionId = Number(id);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'teams' | 'judges' | 'criteria' | 'penalties' | 'matrix'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'teams' | 'judges' | 'criteria' | 'penalties' | 'mailer' | 'matrix'>('overview');
   const [data, setData] = useState<any>(null);
   const [resultsData, setResultsData] = useState<any>(null);
   const [penalties, setPenalties] = useState<any[]>([]);
@@ -560,6 +562,7 @@ export default function CompetitionHubPage() {
             { key: 'judges', label: `Judges Panel (${judges.length})`, icon: Scale },
             { key: 'criteria', label: `Criteria (${criteria.length} - ${totalMaxMarks} Pts)`, icon: Trophy },
             { key: 'penalties', label: `Penalties${penalties.length > 0 ? ` (${penalties.length})` : ''}`, icon: AlertTriangle },
+            { key: 'mailer', label: 'Mailer', icon: Mail },
             { key: 'matrix', label: 'Live Scoring Matrix', icon: Table },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -1378,6 +1381,17 @@ export default function CompetitionHubPage() {
               </div>
             )}
           </div>
+        )}
+
+        {/* TAB: MAILER */}
+        {activeTab === 'mailer' && (
+          <CompetitionMailerTab
+            competitionId={competitionId}
+            competitionName={competition.name}
+            adminName={user?.full_name || competition.created_by_name}
+            adminEmail={user?.email || competition.created_by_email}
+            teams={teams}
+          />
         )}
 
         {/* Modal: Add/Edit Team */}

@@ -382,3 +382,122 @@ export async function sendAdminCredentialsEmail(params: {
     }),
   });
 }
+
+
+export interface EmailImageAttachment {
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+
+/**
+ * Sends a competition announcement/update email to teams via BCC (preserving privacy).
+ * Attached images are rendered inline inside the email body (via CID) and remain downloadable.
+ */
+export async function sendCompetitionUpdateEmail(params: {
+  recipients: string[];
+  competitionName: string;
+  subject: string;
+  message: string;
+  adminName: string;
+  adminEmail?: string;
+  images?: EmailImageAttachment[];
+}): Promise<{ sentCount: number; failedCount: number }> {
+  const { smtpEmail, transporter } = getTransporter();
+  const {
+    recipients,
+    competitionName,
+    subject,
+    message,
+    adminName,
+    adminEmail = '',
+    images = [],
+  } = params;
+
+  const uniqueRecipients = Array.from(
+    new Set(recipients.map((e) => e.trim().toLowerCase()).filter(Boolean))
+  );
+  if (uniqueRecipients.length === 0) {
+    return { sentCount: 0, failedCount: 0 };
+  }
+
+  const safeCompetition = escapeHtml(competitionName);
+  const safeSubject = escapeHtml(subject);
+  const safeAdmin = escapeHtml(adminName || 'Event Organizer');
+  const safeAdminEmail = escapeHtml(adminEmail);
+  const safeMessageHtml = escapeHtml(message).replace(/\r?\n/g, '<br />');
+
+  const cidAttachments = images.map((img, idx) => ({
+    filename: img.filename,
+    content: img.content,
+    contentType: img.contentType,
+    cid: `cj-update-img-${idx}@competition-judge`,
+  }));
+
+  const imagesHtml =
+    cidAttachments.length > 0
+      ? `<div style="margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 16px;">
+          ${cidAttachments
+            .map(
+              (att) =>
+                `<div style="margin-bottom: 12px; text-align: center;">
+                  <img src="cid:${att.cid}" alt="${escapeHtml(att.filename)}" style="max-width: 100%; height: auto; border-radius: 10px; border: 1px solid #e2e8f0; display: block; margin: 0 auto;" />
+                </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  const bodyHtml = `
+    <div style="display: inline-block; background-color: #dbeafe; color: #1d4ed8; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;">
+      ${safeCompetition}
+    </div>
+    <h2 style="margin: 0 0 14px 0; color: #0f172a; font-size: 20px; font-weight: 800; line-height: 1.3;">
+      ${safeSubject}
+    </h2>
+    <div style="color: #1e293b; font-size: 14px; line-height: 1.7; word-break: break-word;">
+      ${safeMessageHtml}
+    </div>
+    ${imagesHtml}
+    <div style="margin-top: 22px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; line-height: 1.5;">
+      Sent by <strong style="color: #0f172a;">${safeAdmin}</strong>${
+        safeAdminEmail ? ` (<a href="mailto:${safeAdminEmail}" style="color: #2563eb; text-decoration: none;">${safeAdminEmail}</a>)` : ''
+      } regarding <strong>${safeCompetition}</strong>.
+    </div>
+  `;
+
+  const html = buildBrandedEmailHtml({
+    preheader: `${competitionName}: ${subject}`,
+    bodyHtml,
+  });
+  const text = `${competitionName}\n${subject}\n\n${message}\n\n—\nSent by ${adminName || 'Event Organizer'}${
+    adminEmail ? ` (${adminEmail})` : ''
+  }\nCOMPETITION JUDGE – Smart Evaluation System`;
+
+  // Send in BCC batches of 50 to stay well within Gmail SMTP limits & protect participant privacy
+  const BATCH_SIZE = 50;
+  let sentCount = 0;
+  let failedCount = 0;
+
+  for (let i = 0; i < uniqueRecipients.length; i += BATCH_SIZE) {
+    const batch = uniqueRecipients.slice(i, i + BATCH_SIZE);
+    try {
+      await transporter.sendMail({
+        from: `"${competitionName.replace(/["\r\n]/g, '')} – Competition Judge" <${smtpEmail}>`,
+        to: smtpEmail,
+        bcc: batch,
+        replyTo: adminEmail || smtpEmail,
+        subject: `[${competitionName}] ${subject}`,
+        text,
+        html,
+        attachments: cidAttachments,
+      });
+      sentCount += batch.length;
+    } catch (err) {
+      console.error('Competition mail batch failed:', err);
+      failedCount += batch.length;
+    }
+  }
+
+  return { sentCount, failedCount };
+}
