@@ -111,6 +111,7 @@ export async function POST(
     }
 
     const teamName = String(body.team_name || '').trim();
+    const college = String(body.college || '').trim().slice(0, 150);
     const contactEmail = String(body.contact_email || '').trim().toLowerCase();
     const description = String(body.description || '').trim();
     const rawMembers = Array.isArray(body.members) ? body.members : [];
@@ -118,6 +119,13 @@ export async function POST(
     if (teamName.length < 2 || teamName.length > 100) {
       return NextResponse.json(
         { error: 'Please enter a valid team name (2–100 characters).' },
+        { status: 400 }
+      );
+    }
+
+    if (college.length < 2) {
+      return NextResponse.json(
+        { error: 'Please enter your college or institution name.' },
         { status: 400 }
       );
     }
@@ -191,6 +199,7 @@ export async function POST(
       competition_id: competitionId,
       name: teamName,
       reg_number: regNumber,
+      college,
       description: description.slice(0, 500),
       contact_email: contactEmail,
       created_at: now,

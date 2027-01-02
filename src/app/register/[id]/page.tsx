@@ -51,6 +51,7 @@ export default function PublicTeamRegisterPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [teamName, setTeamName] = useState('');
+  const [college, setCollege] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [description, setDescription] = useState('');
   const [website, setWebsite] = useState(''); // honeypot
@@ -117,6 +118,7 @@ export default function PublicTeamRegisterPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           team_name: teamName,
+          college,
           contact_email: contactEmail,
           description,
           website,
@@ -149,6 +151,7 @@ export default function PublicTeamRegisterPage() {
   const handleRegisterAnother = () => {
     setConfirmation(null);
     setTeamName('');
+    setCollege('');
     setContactEmail('');
     setDescription('');
     setMembers([{ name: '', role: 'Team Lead', email: '', phone: '' }]);
@@ -374,6 +377,21 @@ export default function PublicTeamRegisterPage() {
                   className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-900"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                College / Institution Name *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={150}
+                value={college}
+                onChange={(e) => setCollege(e.target.value)}
+                placeholder="e.g. St. Xavier's College, Mumbai"
+                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-900 font-medium"
+              />
             </div>
 
             <div>

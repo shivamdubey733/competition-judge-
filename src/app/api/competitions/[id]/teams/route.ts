@@ -105,7 +105,7 @@ export async function POST(
     }
 
     const body = await request.json();
-    const { name, reg_number, description, contact_email, members = [] } = body;
+    const { name, reg_number, college = '', description, contact_email, members = [] } = body;
 
     if (!name || !reg_number) {
       return NextResponse.json(
@@ -149,6 +149,7 @@ export async function POST(
       competition_id: competitionId,
       name: cleanName,
       reg_number: String(reg_number).trim(),
+      college: college ? String(college).trim().slice(0, 150) : '',
       description: description ? String(description).trim() : '',
       contact_email: contact_email ? String(contact_email).trim() : '',
       created_at: now,
@@ -209,7 +210,7 @@ export async function PUT(
       return NextResponse.json({ error: check.error }, { status: check.status });
     }
     const body = await request.json();
-    const { team_id, name, reg_number, description, contact_email, members } = body;
+    const { team_id, name, reg_number, college = '', description, contact_email, members } = body;
 
     if (!team_id || !name || !reg_number) {
       return NextResponse.json(
@@ -253,6 +254,7 @@ export async function PUT(
       ref.update({
         name: cleanName,
         reg_number: String(reg_number).trim(),
+        college: college ? String(college).trim().slice(0, 150) : '',
         description: description ? String(description).trim() : '',
         contact_email: contact_email ? String(contact_email).trim() : '',
         updated_at: now,

@@ -8,6 +8,7 @@ import { AdminSidebar } from '@/components/AdminSidebar';
 import { StatusBadge } from '@/components/StatusBadge';
 import { QrCodeModal } from '@/components/QrCodeModal';
 import { PenaltiesAndStatusTab } from '@/components/PenaltiesAndStatusTab';
+import { TeamExportButtons } from '@/components/TeamExportButtons';
 import {
   Trophy,
   Users2,
@@ -61,6 +62,7 @@ export default function CompetitionHubPage() {
     id: null as number | null,
     name: '',
     reg_number: '',
+    college: '',
     description: '',
     contact_email: '',
     members: [{ name: '', role: 'Lead', email: '', phone: '' }],
@@ -727,23 +729,33 @@ export default function CompetitionHubPage() {
                 </p>
               </div>
 
-              <button
-                onClick={() => {
-                  setTeamForm({
-                    id: null,
-                    name: '',
-                    reg_number: `REG-${Math.floor(100 + Math.random() * 900)}`,
-                    description: '',
-                    contact_email: '',
-                    members: [{ name: '', role: 'Team Lead', email: '', phone: '' }],
-                  });
-                  setIsTeamModalOpen(true);
-                }}
-                className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-xs transition-all shrink-0"
-              >
-                <PlusCircle className="w-4 h-4" />
-                Add Team Manually
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <TeamExportButtons
+                  competitionName={competition.name}
+                  eventDate={competition.event_date}
+                  venue={competition.venue}
+                  teams={teams}
+                />
+
+                <button
+                  onClick={() => {
+                    setTeamForm({
+                      id: null,
+                      name: '',
+                      reg_number: `REG-${Math.floor(100 + Math.random() * 900)}`,
+                      college: '',
+                      description: '',
+                      contact_email: '',
+                      members: [{ name: '', role: 'Team Lead', email: '', phone: '' }],
+                    });
+                    setIsTeamModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-xs transition-all shrink-0"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  Add Team Manually
+                </button>
+              </div>
             </div>
 
             {/* Public Self-Registration Link & QR Banner */}
@@ -847,6 +859,7 @@ export default function CompetitionHubPage() {
                       id: null,
                       name: '',
                       reg_number: `REG-${Math.floor(100 + Math.random() * 900)}`,
+                      college: '',
                       description: '',
                       contact_email: '',
                       members: [{ name: '', role: 'Team Lead', email: '', phone: '' }],
@@ -865,7 +878,7 @@ export default function CompetitionHubPage() {
                   <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200 text-[10px]">
                     <tr>
                       <th className="px-4 py-3">Team ID / Reg #</th>
-                      <th className="px-4 py-3">Team Name & Description</th>
+                      <th className="px-4 py-3">Team Name &amp; College</th>
                       <th className="px-4 py-3">Contact Email</th>
                       <th className="px-4 py-3">Members</th>
                       <th className="px-4 py-3 text-right">Actions</th>
@@ -881,6 +894,11 @@ export default function CompetitionHubPage() {
                           <span className="font-extrabold text-slate-900 block text-sm">
                             {t.name}
                           </span>
+                          {t.college && (
+                            <span className="text-[11px] font-semibold text-blue-700 block">
+                              {t.college}
+                            </span>
+                          )}
                           <span className="text-[11px] text-slate-500 line-clamp-1">
                             {t.description || 'No description'}
                           </span>
@@ -906,6 +924,7 @@ export default function CompetitionHubPage() {
                                   id: t.id,
                                   name: t.name,
                                   reg_number: t.reg_number,
+                                  college: t.college || '',
                                   description: t.description || '',
                                   contact_email: t.contact_email || '',
                                   members: t.members || [],
@@ -1367,6 +1386,20 @@ export default function CompetitionHubPage() {
                     value={teamForm.name}
                     onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
                     placeholder="e.g. Team Quantum"
+                    className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    College / Institution
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={teamForm.college}
+                    onChange={(e) => setTeamForm({ ...teamForm, college: e.target.value })}
+                    placeholder="e.g. St. Xavier's College, Mumbai"
                     className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900 font-medium"
                   />
                 </div>

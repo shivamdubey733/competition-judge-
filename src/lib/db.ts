@@ -53,6 +53,7 @@ export interface TeamDoc {
   competition_id: number;
   name: string;
   reg_number: string;
+  college?: string;
   description: string;
   contact_email: string;
   participation_status?: 'active' | 'absent' | 'disqualified';
