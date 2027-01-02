@@ -77,7 +77,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ onCreateClick }) => 
   return (
     <>
       {/* Mobile Compact Horizontal Nav Strip */}
-      <div className="md:hidden bg-slate-900 text-slate-300 border-b border-slate-800 px-3 py-2.5 w-full overflow-x-auto print:hidden">
+      <div className="md:hidden sticky top-14 z-30 bg-slate-900 text-slate-300 border-b border-slate-800 px-3 py-2.5 w-full overflow-x-auto print:hidden">
         <div className="flex items-center gap-2 min-w-max">
           {navItems.map((item) => {
             const isActive = item.exact
@@ -121,8 +121,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ onCreateClick }) => 
         </div>
       </div>
 
-      {/* Desktop Full Sidebar */}
-      <aside className="hidden md:flex w-64 bg-slate-900 text-slate-300 min-h-[calc(100vh-4rem)] flex-col justify-between p-4 shrink-0 shadow-xl border-r border-slate-800 print:hidden">
+      {/* Desktop Full Sidebar (pinned below top navbar while middle content scrolls) */}
+      <aside className="hidden md:flex md:sticky md:top-16 md:h-[calc(100vh-4rem)] md:overflow-y-auto w-64 bg-slate-900 text-slate-300 flex-col justify-between p-4 shrink-0 shadow-xl border-r border-slate-800 print:hidden">
         <div className="space-y-6">
           {onCreateClick && (
             <button
