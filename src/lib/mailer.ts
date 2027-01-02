@@ -90,6 +90,7 @@ function getTransporter() {
 function buildBrandedEmailHtml(params: {
   preheader: string;
   bodyHtml: string;
+  footerNoteHtml?: string;
 }): string {
   const appUrl = getAppUrl();
   const displayDomain = appUrl.replace(/^https?:\/\//i, '');
@@ -141,6 +142,7 @@ function buildBrandedEmailHtml(params: {
               <p style="margin: 0 0 8px 0; font-size: 13px; font-weight: 800; color: #0f172a; letter-spacing: 0.3px;">
                 COMPETITION <span style="color: #2563eb;">JUDGE</span> &middot; Smart Evaluation System
               </p>
+              ${params.footerNoteHtml || ''}
               <p style="margin: 0 0 12px 0; font-size: 12px; color: #475569;">
                 <a href="${appUrl}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: none; font-weight: 600;">${displayDomain}</a>
                 &nbsp;&bull;&nbsp;
@@ -384,15 +386,17 @@ export async function sendAdminCredentialsEmail(params: {
 }
 
 
-export interface EmailImageAttachment {
+export interface EmailAttachment {
   filename: string;
   contentType: string;
   content: Buffer;
+  isImage: boolean;
 }
 
 /**
  * Sends a competition announcement/update email to teams via BCC (preserving privacy).
- * Attached images are rendered inline inside the email body (via CID) and remain downloadable.
+ * Attached images render inline (via CID) and remain downloadable; PDFs and documents
+ * are attached as downloadable files and listed cleanly inside the message.
  */
 export async function sendCompetitionUpdateEmail(params: {
   recipients: string[];
@@ -401,7 +405,7 @@ export async function sendCompetitionUpdateEmail(params: {
   message: string;
   adminName: string;
   adminEmail?: string;
-  images?: EmailImageAttachment[];
+  attachments?: EmailAttachment[];
 }): Promise<{ sentCount: number; failedCount: number }> {
   const { smtpEmail, transporter } = getTransporter();
   const {
@@ -411,7 +415,7 @@ export async function sendCompetitionUpdateEmail(params: {
     message,
     adminName,
     adminEmail = '',
-    images = [],
+    attachments = [],
   } = params;
 
   const uniqueRecipients = Array.from(
@@ -423,21 +427,24 @@ export async function sendCompetitionUpdateEmail(params: {
 
   const safeCompetition = escapeHtml(competitionName);
   const safeSubject = escapeHtml(subject);
-  const safeAdmin = escapeHtml(adminName || 'Event Organizer');
+  const safeAdmin = escapeHtml(adminName || 'Administrator');
   const safeAdminEmail = escapeHtml(adminEmail);
   const safeMessageHtml = escapeHtml(message).replace(/\r?\n/g, '<br />');
 
-  const cidAttachments = images.map((img, idx) => ({
-    filename: img.filename,
-    content: img.content,
-    contentType: img.contentType,
-    cid: `cj-update-img-${idx}@competition-judge`,
+  const mailAttachments = attachments.map((att, idx) => ({
+    filename: att.filename,
+    content: att.content,
+    contentType: att.contentType,
+    ...(att.isImage ? { cid: `cj-update-img-${idx}@competition-judge` } : {}),
   }));
 
+  const imageAtts = mailAttachments.filter((a): a is typeof a & { cid: string } => Boolean((a as any).cid));
+  const docAtts = mailAttachments.filter((a) => !(a as any).cid);
+
   const imagesHtml =
-    cidAttachments.length > 0
+    imageAtts.length > 0
       ? `<div style="margin-top: 20px; border-top: 1px solid #e2e8f0; padding-top: 16px;">
-          ${cidAttachments
+          ${imageAtts
             .map(
               (att) =>
                 `<div style="margin-bottom: 12px; text-align: center;">
@@ -445,6 +452,18 @@ export async function sendCompetitionUpdateEmail(params: {
                 </div>`
             )
             .join('')}
+        </div>`
+      : '';
+
+  const docsHtml =
+    docAtts.length > 0
+      ? `<div style="margin-top: 16px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px;">
+          <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #475569;">
+            Attached Documents (${docAtts.length})
+          </p>
+          <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #0f172a; line-height: 1.6;">
+            ${docAtts.map((d) => `<li><strong>${escapeHtml(d.filename)}</strong></li>`).join('')}
+          </ul>
         </div>`
       : '';
 
@@ -459,18 +478,27 @@ export async function sendCompetitionUpdateEmail(params: {
       ${safeMessageHtml}
     </div>
     ${imagesHtml}
-    <div style="margin-top: 22px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; line-height: 1.5;">
-      Sent by <strong style="color: #0f172a;">${safeAdmin}</strong>${
-        safeAdminEmail ? ` (<a href="mailto:${safeAdminEmail}" style="color: #2563eb; text-decoration: none;">${safeAdminEmail}</a>)` : ''
-      } regarding <strong>${safeCompetition}</strong>.
-    </div>
+    ${docsHtml}
+  `;
+
+  const footerNoteHtml = `
+    <p style="margin: 0 0 10px 0; font-size: 12px; color: #0f172a; background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 8px 12px; display: inline-block;">
+      <strong>Sent by Admin:</strong> ${safeAdmin}${
+        safeAdminEmail
+          ? ` &nbsp;|&nbsp; <a href="mailto:${safeAdminEmail}" style="color: #1d4ed8; text-decoration: none; font-weight: 600;">${safeAdminEmail}</a>`
+          : ''
+      }
+    </p>
   `;
 
   const html = buildBrandedEmailHtml({
     preheader: `${competitionName}: ${subject}`,
     bodyHtml,
+    footerNoteHtml,
   });
-  const text = `${competitionName}\n${subject}\n\n${message}\n\n—\nSent by ${adminName || 'Event Organizer'}${
+  const text = `${competitionName}\n${subject}\n\n${message}${
+    docAtts.length > 0 ? `\n\nAttached files: ${docAtts.map((d) => d.filename).join(', ')}` : ''
+  }\n\n—\nSent by Admin: ${adminName || 'Administrator'}${
     adminEmail ? ` (${adminEmail})` : ''
   }\nCOMPETITION JUDGE – Smart Evaluation System`;
 
@@ -490,7 +518,7 @@ export async function sendCompetitionUpdateEmail(params: {
         subject: `[${competitionName}] ${subject}`,
         text,
         html,
-        attachments: cidAttachments,
+        attachments: mailAttachments,
       });
       sentCount += batch.length;
     } catch (err) {

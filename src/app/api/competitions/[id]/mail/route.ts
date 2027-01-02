@@ -9,7 +9,7 @@ import {
 } from '@/lib/db';
 import { canManageCompetition } from '@/lib/auth-guards';
 import {
-  EmailImageAttachment,
+  EmailAttachment,
   isEmailConfigured,
   sendCompetitionUpdateEmail,
 } from '@/lib/mailer';
@@ -18,15 +18,43 @@ import { getCurrentUser } from '@/lib/session';
 export const dynamic = 'force-dynamic';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ALLOWED_IMAGE_TYPES = new Set([
+
+const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
   'image/jpg',
   'image/webp',
   'image/gif',
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain',
+  'text/csv',
 ]);
-const MAX_IMAGES = 4;
-const MAX_TOTAL_BYTES = 3 * 1024 * 1024; // 3 MB total decoded image size
+
+const EXT_TO_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain',
+  csv: 'text/csv',
+};
+
+const MAX_ATTACHMENTS = 5;
+const MAX_TOTAL_BYTES = 3 * 1024 * 1024; // 3 MB total decoded attachment size
 
 export async function POST(
   request: Request,
@@ -88,50 +116,63 @@ export async function POST(
       );
     }
 
-    if (rawAttachments.length > MAX_IMAGES) {
+    if (rawAttachments.length > MAX_ATTACHMENTS) {
       return NextResponse.json(
-        { error: `You can attach up to ${MAX_IMAGES} images per email.` },
+        { error: `You can attach up to ${MAX_ATTACHMENTS} files per email.` },
         { status: 400 }
       );
     }
 
-    // Parse & validate image attachments
-    const images: EmailImageAttachment[] = [];
+    // Parse & validate image/document attachments
+    const attachments: EmailAttachment[] = [];
     let totalBytes = 0;
 
     for (let i = 0; i < rawAttachments.length; i++) {
       const att = rawAttachments[i];
+      const safeFilename = String(att?.filename || `attachment-${i + 1}`)
+        .replace(/[^a-zA-Z0-9._-]/g, '_')
+        .slice(0, 100);
+      const ext = safeFilename.includes('.')
+        ? safeFilename.split('.').pop()!.toLowerCase()
+        : '';
+
       const dataUrl = String(att?.dataUrl || '');
-      const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
       if (!match) {
         return NextResponse.json(
-          { error: `Invalid image attachment: ${att?.filename || `Image ${i + 1}`}` },
+          { error: `Invalid attachment: ${safeFilename}` },
           { status: 400 }
         );
       }
-      const mime = match[1].toLowerCase();
-      if (!ALLOWED_IMAGE_TYPES.has(mime)) {
+
+      let mime = match[1].toLowerCase();
+      if (mime === 'application/octet-stream' && EXT_TO_MIME[ext]) {
+        mime = EXT_TO_MIME[ext];
+      }
+      if (!ALLOWED_MIME_TYPES.has(mime)) {
         return NextResponse.json(
-          { error: 'Only PNG, JPG, WEBP, and GIF images are supported.' },
+          {
+            error: `Unsupported file type for "${safeFilename}". Allowed: Images (PNG/JPG/WEBP/GIF), PDF, Word (.doc/.docx), Excel (.xls/.xlsx), PowerPoint (.ppt/.pptx), TXT, and CSV.`,
+          },
           { status: 400 }
         );
       }
+
       const content = Buffer.from(match[2], 'base64');
       totalBytes += content.length;
       if (totalBytes > MAX_TOTAL_BYTES) {
         return NextResponse.json(
-          { error: 'Total image attachment size must be 3 MB or smaller.' },
+          { error: 'Total attachment size must be 3 MB or smaller.' },
           { status: 400 }
         );
       }
-      const safeFilename = String(att?.filename || `image-${i + 1}.png`)
-        .replace(/[^a-zA-Z0-9._-]/g, '_')
-        .slice(0, 80);
 
-      images.push({
+      const normalizedMime = mime === 'image/jpg' ? 'image/jpeg' : mime;
+      attachments.push({
         filename: safeFilename,
-        contentType: mime === 'image/jpg' ? 'image/jpeg' : mime,
+        contentType: normalizedMime,
         content,
+        isImage: normalizedMime.startsWith('image/'),
       });
     }
 
@@ -215,7 +256,7 @@ export async function POST(
       message,
       adminName: user.full_name,
       adminEmail: user.email,
-      images,
+      attachments,
     });
 
     if (sentCount === 0 && failedCount > 0) {
@@ -230,7 +271,7 @@ export async function POST(
       user.full_name,
       'TEAM_UPDATE_EMAILED',
       `Emailed "${subject}" to ${sentCount} recipient(s) across ${targetTeams.length} team(s)${
-        images.length > 0 ? ` with ${images.length} image(s)` : ''
+        attachments.length > 0 ? ` with ${attachments.length} attachment(s)` : ''
       }`,
       competitionId
     );

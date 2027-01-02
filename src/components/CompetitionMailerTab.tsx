@@ -4,7 +4,9 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Mail,
   Send,
-  ImagePlus,
+  Paperclip,
+  FileText,
+  FileSpreadsheet,
   X,
   CheckCircle2,
   AlertCircle,
@@ -29,12 +31,13 @@ interface MailTeam {
   members?: MailMember[];
 }
 
-interface ImageAttachmentDraft {
+interface AttachmentDraft {
   id: string;
   filename: string;
   contentType: string;
   sizeBytes: number;
   dataUrl: string;
+  isImage: boolean;
 }
 
 interface CompetitionMailerTabProps {
@@ -47,8 +50,13 @@ interface CompetitionMailerTabProps {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MAX_IMAGES = 4;
+const MAX_ATTACHMENTS = 5;
 const MAX_TOTAL_BYTES = 3 * 1024 * 1024; // 3 MB
+
+const ALLOWED_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'webp', 'gif',
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv',
+]);
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -69,10 +77,21 @@ function getTeamEmails(team: MailTeam, includeMembers: boolean): string[] {
   return Array.from(set);
 }
 
+function renderFileIcon(filename: string) {
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') {
+    return <FileSpreadsheet className="w-5 h-5 text-emerald-600 shrink-0" />;
+  }
+  if (ext === 'pdf') {
+    return <FileText className="w-5 h-5 text-rose-600 shrink-0" />;
+  }
+  return <FileText className="w-5 h-5 text-blue-600 shrink-0" />;
+}
+
 export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
   competitionId,
   competitionName,
-  adminName = 'Event Organizer',
+  adminName = 'Administrator',
   adminEmail = '',
   teams,
   onSent,
@@ -82,7 +101,7 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
   const [includeMembers, setIncludeMembers] = useState(true);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
-  const [attachments, setAttachments] = useState<ImageAttachmentDraft[]>([]);
+  const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
   const [showEmailsList, setShowEmailsList] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
 
@@ -125,28 +144,31 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
 
     setFeedback(null);
 
-    if (attachments.length + files.length > MAX_IMAGES) {
+    if (attachments.length + files.length > MAX_ATTACHMENTS) {
       setFeedback({
-        text: `You can attach up to ${MAX_IMAGES} images per email.`,
+        text: `You can attach up to ${MAX_ATTACHMENTS} files per email.`,
         type: 'error',
       });
       return;
     }
 
     let runningSize = totalAttachmentBytes;
-    const newItems: ImageAttachmentDraft[] = [];
+    const newItems: AttachmentDraft[] = [];
 
     for (const file of files) {
-      if (!file.type.startsWith('image/')) {
+      const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
+      const isImage = file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext);
+
+      if (!isImage && !ALLOWED_EXTENSIONS.has(ext)) {
         setFeedback({
-          text: `"${file.name}" is not an image file. Please select PNG, JPG, WEBP, or GIF.`,
+          text: `"${file.name}" is not supported. Allowed: Images, PDF, Word, Excel, PowerPoint, TXT, or CSV.`,
           type: 'error',
         });
         return;
       }
       if (runningSize + file.size > MAX_TOTAL_BYTES) {
         setFeedback({
-          text: 'Total attached images must stay under 3 MB.',
+          text: 'Total attachment size must stay under 3 MB.',
           type: 'error',
         });
         return;
@@ -156,16 +178,17 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read image'));
+        reader.onerror = () => reject(new Error('Failed to read file'));
         reader.readAsDataURL(file);
       });
 
       newItems.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         filename: file.name,
-        contentType: file.type,
+        contentType: file.type || 'application/octet-stream',
         sizeBytes: file.size,
         dataUrl,
+        isImage,
       });
     }
 
@@ -245,6 +268,9 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
     }
   };
 
+  const previewImages = attachments.filter((a) => a.isImage);
+  const previewDocs = attachments.filter((a) => !a.isImage);
+
   return (
     <div className="max-w-3xl space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -257,7 +283,7 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">Team Mailer</h2>
               <p className="text-[11px] text-slate-500">
-                Send updates to all registered teams or selected teams with optional images.
+                Send updates to all registered teams or selected teams with images, PDFs, or docs.
               </p>
             </div>
           </div>
@@ -303,7 +329,7 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
             No teams registered yet. Once teams register, you can email them right here.
           </div>
         ) : showPreview ? (
-          /* Simple Branded Email Preview */
+          /* Branded Email Preview */
           <div className="p-5 bg-slate-100">
             <div className="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
               <div className="bg-slate-900 p-4 text-center">
@@ -324,9 +350,10 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
                 <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
                   {message.trim() || 'Your message will appear here...'}
                 </p>
-                {attachments.length > 0 && (
+
+                {previewImages.length > 0 && (
                   <div className="pt-3 border-t border-slate-200 space-y-2.5">
-                    {attachments.map((att) => (
+                    {previewImages.map((att) => (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         key={att.id}
@@ -337,10 +364,35 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
                     ))}
                   </div>
                 )}
-                <p className="pt-3 border-t border-slate-200 text-[11px] text-slate-500">
-                  Sent by <strong className="text-slate-800">{adminName}</strong>
-                  {adminEmail ? ` (${adminEmail})` : ''} &bull; To {recipientEmails.length}{' '}
-                  recipient{recipientEmails.length === 1 ? '' : 's'} (BCC)
+
+                {previewDocs.length > 0 && (
+                  <div className="mt-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                      Attached Documents ({previewDocs.length})
+                    </p>
+                    <ul className="space-y-1 text-xs font-semibold text-slate-800">
+                      {previewDocs.map((d) => (
+                        <li key={d.id} className="flex items-center gap-1.5">
+                          <Paperclip className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="truncate">{d.filename}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              {/* Email Footer with Sending Admin */}
+              <div className="bg-slate-50 border-t border-slate-200 px-5 py-4 text-center space-y-1.5">
+                <p className="text-xs font-extrabold text-slate-900">
+                  COMPETITION <span className="text-blue-600">JUDGE</span> &middot; Smart Evaluation System
+                </p>
+                <p className="inline-block text-[11px] text-slate-900 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1">
+                  <strong>Sent by Admin:</strong> {adminName}
+                  {adminEmail ? ` | ${adminEmail}` : ''}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  Sending to {recipientEmails.length} recipient{recipientEmails.length === 1 ? '' : 's'} (BCC)
                 </p>
               </div>
             </div>
@@ -348,7 +400,7 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
         ) : (
           /* Simple Compose Form */
           <form onSubmit={handleSend} className="p-5 space-y-4">
-            {/* Step 1: Recipients */}
+            {/* Recipients */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -381,7 +433,6 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
                 </div>
               </div>
 
-              {/* Individual Teams Checklist */}
               {mode === 'selected' && (
                 <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
                   <div className="px-3 py-2 border-b border-slate-200 bg-white flex items-center justify-between text-[11px]">
@@ -450,7 +501,6 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
                 </div>
               )}
 
-              {/* Include Members Toggle + Live Recipient Count */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <label className="inline-flex items-center gap-2 text-slate-600 cursor-pointer select-none">
                   <input
@@ -496,7 +546,7 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
               )}
             </div>
 
-            {/* Step 2: Subject */}
+            {/* Subject */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Subject *
@@ -507,12 +557,12 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
                 maxLength={160}
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                placeholder="e.g. Reporting Time Updated — Arrive by 9:00 AM"
+                placeholder="e.g. Updated Schedule & Rulebook PDF"
                 className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-900 font-medium"
               />
             </div>
 
-            {/* Step 3: Message */}
+            {/* Message */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Message *
@@ -528,58 +578,84 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
               />
             </div>
 
-            {/* Step 4: Image Attachments */}
+            {/* File Attachments (Images, PDF, Word, Excel, PowerPoint, TXT, CSV) */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Images <span className="font-normal text-slate-400">(Optional)</span>
+                  Attachments <span className="font-normal text-slate-400">(Optional &bull; Images, PDF, Doc, Excel)</span>
                 </label>
                 <span className="text-[11px] text-slate-400">
-                  {attachments.length}/{MAX_IMAGES} &bull; {formatBytes(totalAttachmentBytes)} / 3 MB
+                  {attachments.length}/{MAX_ATTACHMENTS} &bull; {formatBytes(totalAttachmentBytes)} / 3 MB
                 </span>
               </div>
 
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
                 multiple
                 onChange={handleFilesSelected}
                 className="hidden"
               />
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {attachments.map((att) => (
-                  <div
-                    key={att.id}
-                    className="relative group w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0"
-                    title={`${att.filename} (${formatBytes(att.sizeBytes)})`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={att.dataUrl}
-                      alt={att.filename}
-                      className="w-full h-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeAttachment(att.id)}
-                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
-                      title="Remove image"
+                {attachments.map((att) =>
+                  att.isImage ? (
+                    <div
+                      key={att.id}
+                      className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0"
+                      title={`${att.filename} (${formatBytes(att.sizeBytes)})`}
                     >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                ))}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={att.dataUrl}
+                        alt={att.filename}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(att.id)}
+                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                        title="Remove file"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      key={att.id}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 max-w-[220px]"
+                      title={att.filename}
+                    >
+                      {renderFileIcon(att.filename)}
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-slate-800 block truncate">
+                          {att.filename}
+                        </span>
+                        <span className="text-[10px] text-slate-400 block">
+                          {formatBytes(att.sizeBytes)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(att.id)}
+                        className="p-0.5 text-slate-400 hover:text-rose-600 shrink-0"
+                        title="Remove file"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )
+                )}
 
-                {attachments.length < MAX_IMAGES && (
+                {attachments.length < MAX_ATTACHMENTS && (
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="h-20 px-4 rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/40 text-slate-500 hover:text-blue-700 flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors"
+                    className="h-14 px-4 rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/40 text-slate-500 hover:text-blue-700 inline-flex items-center gap-2 text-xs font-bold transition-colors"
                   >
-                    <ImagePlus className="w-5 h-5" />
-                    Add Image
+                    <Paperclip className="w-4 h-4" />
+                    Attach File
                   </button>
                 )}
               </div>
@@ -588,7 +664,7 @@ export const CompetitionMailerTab: React.FC<CompetitionMailerTabProps> = ({
             {/* Submit Bar */}
             <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3 flex-wrap">
               <p className="text-[11px] text-slate-500">
-                Replies go to <strong className="text-slate-700">{adminEmail || 'your admin email'}</strong>.
+                Email footer will show: <strong className="text-slate-700">Sent by Admin: {adminName}</strong>
               </p>
               <button
                 type="submit"
