@@ -4,6 +4,7 @@ import {
   CompetitionJudgeDoc,
   EvaluationDoc,
   EvaluationScoreDoc,
+  getCompetitionCreator,
   getDb,
   JudgeDoc,
   JudgingCriterionDoc,
@@ -61,6 +62,10 @@ export interface TeamResult {
 export interface CompetitionResultsSummary {
   competition_id: number;
   competition_name: string;
+  event_date?: string;
+  venue?: string;
+  created_by_name?: string;
+  created_by_email?: string;
   status: string;
   is_finalized: boolean;
   is_results_published: boolean;
@@ -113,9 +118,10 @@ export async function calculateCompetitionResults(
     );
   }
 
-  const [judgeDocs, scoreSnaps] = await Promise.all([
+  const [judgeDocs, scoreSnaps, creator] = await Promise.all([
     judgeRefs.length > 0 ? db.getAll(...judgeRefs) : Promise.resolve([]),
     Promise.all(scorePromises),
+    getCompetitionCreator(comp.created_by),
   ]);
 
   const judgeById = new Map<number, JudgeDoc>();
@@ -370,6 +376,10 @@ export async function calculateCompetitionResults(
   return {
     competition_id: comp.id,
     competition_name: comp.name,
+    event_date: comp.event_date || '',
+    venue: comp.venue || '',
+    created_by_name: creator.name,
+    created_by_email: creator.email,
     status: comp.status,
     is_finalized: Boolean(comp.is_finalized),
     is_results_published: Boolean(comp.is_results_published),

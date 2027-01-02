@@ -8,6 +8,7 @@ import { AdminSidebar } from '@/components/AdminSidebar';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Podium } from '@/components/Podium';
 import { ExportButtons } from '@/components/ExportButtons';
+import { PrintDocumentHeader, PrintDocumentFooter } from '@/components/PrintHeaderFooter';
 import {
   Trophy,
   ArrowLeft,
@@ -163,9 +164,9 @@ export default function CompetitionResultsPage() {
     <div className="flex-1 flex flex-col md:flex-row min-h-[calc(100vh-4rem)] bg-slate-50">
       <AdminSidebar />
 
-      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-x-hidden">
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-x-hidden cj-print-doc">
         {/* Navigation Breadcrumb */}
-        <div className="mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <Link
             href={`/admin/competitions/${competitionId}`}
             className="inline-flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-slate-800 transition-colors"
@@ -214,8 +215,24 @@ export default function CompetitionResultsPage() {
 
         {summary && (
           <>
+            {/* Official Print Header (Times New Roman + Email Banner Image) */}
+            <PrintDocumentHeader
+              competitionName={summary.competition_name}
+              subtitle={`Official Results & Leaderboard (${summary.is_provisional ? 'Provisional' : 'Final'})`}
+              metaLine={[
+                summary.event_date ? `Date: ${summary.event_date}` : '',
+                summary.venue ? `Venue: ${summary.venue}` : '',
+                `Teams: ${summary.total_teams}`,
+                `Judges: ${summary.total_judges}`,
+                `Max Score: ${summary.max_possible_final_score} pts`,
+                `Printed: ${new Date().toLocaleString()}`,
+              ]
+                .filter(Boolean)
+                .join('  |  ')}
+            />
+
             {/* Top Results Header Card */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs mb-8">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs mb-8 print:hidden">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -582,6 +599,11 @@ export default function CompetitionResultsPage() {
                 ))}
               </div>
             </div>
+            {/* Official Print Footer (Admin Name & Email) */}
+            <PrintDocumentFooter
+              adminName={summary.created_by_name}
+              adminEmail={summary.created_by_email}
+            />
           </>
         )}
 

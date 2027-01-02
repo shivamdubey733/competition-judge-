@@ -81,3 +81,63 @@ body {
     text-wrap: balance;
   }
 }
+
+/* Official Print Document Styling — Times New Roman + Header Banner + Admin Footer */
+@media print {
+  @page {
+    size: landscape;
+    margin: 12mm 10mm 16mm 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: "Times New Roman", Times, serif !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    overflow: visible !important;
+  }
+
+  .cj-print-doc {
+    font-family: "Times New Roman", Times, serif !important;
+  }
+
+  .cj-print-doc table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+    font-size: 11pt !important;
+  }
+
+  .cj-print-doc th,
+  .cj-print-doc td {
+    border: 1px solid #64748b !important;
+    padding: 6px 8px !important;
+    font-family: "Times New Roman", Times, serif !important;
+  }
+
+  .cj-print-doc thead th {
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+    font-weight: bold !important;
+    font-size: 10.5pt !important;
+  }
+
+  .cj-print-doc tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .cj-print-footer-fixed {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: #ffffff;
+    border-top: 1px solid #0f172a;
+    padding-top: 5px;
+    font-family: "Times New Roman", Times, serif !important;
+    font-size: 9.5pt;
+    color: #1e293b;
+  }
+}

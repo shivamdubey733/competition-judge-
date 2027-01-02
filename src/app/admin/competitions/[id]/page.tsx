@@ -734,6 +734,8 @@ export default function CompetitionHubPage() {
                   competitionName={competition.name}
                   eventDate={competition.event_date}
                   venue={competition.venue}
+                  adminName={competition.created_by_name}
+                  adminEmail={competition.created_by_email}
                   teams={teams}
                 />
 

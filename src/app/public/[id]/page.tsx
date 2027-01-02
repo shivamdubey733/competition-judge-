@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Podium } from '@/components/Podium';
 import { ExportButtons } from '@/components/ExportButtons';
+import { PrintDocumentHeader, PrintDocumentFooter } from '@/components/PrintHeaderFooter';
 
 export default function PublicCompetitionLeaderboardPage() {
   const { id } = useParams();
@@ -82,6 +83,10 @@ export default function PublicCompetitionLeaderboardPage() {
   const summaryAdapter: any = {
     competition_id: leaderboard.competition_id,
     competition_name: leaderboard.competition_name,
+    event_date: leaderboard.event_date || '',
+    venue: leaderboard.venue || '',
+    created_by_name: leaderboard.created_by_name || 'Administrator',
+    created_by_email: leaderboard.created_by_email || '',
     status: leaderboard.status,
     is_finalized: leaderboard.is_finalized,
     is_results_published: true,
@@ -127,8 +132,8 @@ export default function PublicCompetitionLeaderboardPage() {
   return (
     <div className="flex-1 bg-slate-50 flex flex-col justify-between">
       {/* Main Body */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 flex-1 w-full">
-        <div className="mb-4">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 flex-1 w-full cj-print-doc">
+        <div className="mb-4 print:hidden">
           <Link
             href="/public"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-900 transition-colors"
@@ -138,8 +143,24 @@ export default function PublicCompetitionLeaderboardPage() {
           </Link>
         </div>
 
+        {/* Official Print Header (Times New Roman + Email Banner Image) */}
+        <PrintDocumentHeader
+          competitionName={leaderboard.competition_name}
+          subtitle={`Official Public Leaderboard (${leaderboard.is_provisional ? 'Provisional' : 'Certified Final'})`}
+          metaLine={[
+            leaderboard.event_date ? `Date: ${leaderboard.event_date}` : '',
+            leaderboard.venue ? `Venue: ${leaderboard.venue}` : '',
+            `Teams: ${leaderboard.total_teams}`,
+            `Evaluators: ${leaderboard.total_judges}`,
+            `Max Score: ${leaderboard.max_possible_final_score} pts`,
+            `Printed: ${new Date().toLocaleString()}`,
+          ]
+            .filter(Boolean)
+            .join('  |  ')}
+        />
+
         {/* Title & Meta */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-8 shadow-xs mb-6 sm:mb-8">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-8 shadow-xs mb-6 sm:mb-8 print:hidden">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -325,8 +346,14 @@ export default function PublicCompetitionLeaderboardPage() {
         )}
       </main>
 
+      {/* Official Print Footer (Admin Name & Email) */}
+      <PrintDocumentFooter
+        adminName={leaderboard.created_by_name}
+        adminEmail={leaderboard.created_by_email}
+      />
+
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-8 px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-500">
+      <footer className="bg-white border-t border-slate-200 py-8 px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-500 print:hidden">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />

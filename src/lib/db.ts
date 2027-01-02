@@ -331,3 +331,30 @@ export async function seedDatabase(resetFirst = false): Promise<void> {
   await batch.commit();
   console.log('Firestore initialized cleanly with admin account only.');
 }
+
+/**
+ * Fetches the display name and email of the admin who created a competition.
+ * Falls back to the primary Super Admin (users/1) for legacy competitions without created_by.
+ */
+export async function getCompetitionCreator(
+  createdBy?: number
+): Promise<{ name: string; email: string }> {
+  const db = getDb();
+  const targetId = typeof createdBy === 'number' && createdBy > 0 ? createdBy : 1;
+  try {
+    let snap = await db.collection(COLLECTIONS.USERS).doc(String(targetId)).get();
+    if (!snap.exists && targetId !== 1) {
+      snap = await db.collection(COLLECTIONS.USERS).doc('1').get();
+    }
+    if (snap.exists) {
+      const u = snap.data() as UserDoc;
+      return {
+        name: u.full_name || u.username || 'Administrator',
+        email: u.email || '',
+      };
+    }
+  } catch (err) {
+    console.error('Failed to look up competition creator:', err);
+  }
+  return { name: 'Administrator', email: '' };
+}

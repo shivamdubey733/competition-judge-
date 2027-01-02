@@ -39,6 +39,10 @@ export async function GET(
     const publicResults = {
       competition_id: results.competition_id,
       competition_name: results.competition_name,
+      event_date: results.event_date || '',
+      venue: results.venue || '',
+      created_by_name: results.created_by_name || 'Administrator',
+      created_by_email: results.created_by_email || '',
       status: results.status,
       is_finalized: results.is_finalized,
       is_provisional: results.is_provisional,

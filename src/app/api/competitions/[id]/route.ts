@@ -5,6 +5,7 @@ import {
   CompetitionJudgeDoc,
   deleteWhere,
   EvaluationDoc,
+  getCompetitionCreator,
   getDb,
   JudgeDoc,
   JudgingCriterionDoc,
@@ -74,9 +75,10 @@ export async function GET(
       db.collection(COLLECTIONS.JUDGES).doc(String(jid))
     );
 
-    const [memberSnaps, judgeDocs] = await Promise.all([
+    const [memberSnaps, judgeDocs, creator] = await Promise.all([
       Promise.all(memberPromises),
       judgeRefs.length > 0 ? db.getAll(...judgeRefs) : Promise.resolve([]),
+      getCompetitionCreator(comp.created_by),
     ]);
 
     const allMembers = memberSnaps.flatMap((s) =>
@@ -151,6 +153,8 @@ export async function GET(
         is_results_published: Boolean(comp.is_results_published),
         is_finalized: Boolean(comp.is_finalized),
         is_registration_open: Boolean(comp.is_registration_open),
+        created_by_name: creator.name,
+        created_by_email: creator.email,
       },
       teams,
       criteria,
