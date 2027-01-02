@@ -114,7 +114,25 @@ export async function POST(
       );
     }
 
+    const cleanName = String(name).trim();
     const db = getDb();
+    const existingTeamsSnap = await db
+      .collection(COLLECTIONS.TEAMS)
+      .where('competition_id', '==', competitionId)
+      .get();
+    const lowerName = cleanName.toLowerCase();
+    const duplicate = existingTeamsSnap.docs.some(
+      (d) => String((d.data() as TeamDoc).name || '').trim().toLowerCase() === lowerName
+    );
+    if (duplicate) {
+      return NextResponse.json(
+        {
+          error: `A team named "${cleanName}" already exists in this competition. Team names must be unique within the same competition.`,
+        },
+        { status: 409 }
+      );
+    }
+
     const now = new Date().toISOString();
     const validMembers = Array.isArray(members)
       ? members.filter((m) => m?.name && String(m.name).trim())
@@ -129,7 +147,7 @@ export async function POST(
     const teamDoc: TeamDoc = {
       id: teamId,
       competition_id: competitionId,
-      name: String(name).trim(),
+      name: cleanName,
       reg_number: String(reg_number).trim(),
       description: description ? String(description).trim() : '',
       contact_email: contact_email ? String(contact_email).trim() : '',
@@ -201,11 +219,29 @@ export async function PUT(
     }
 
     const teamId = Number(team_id);
+    const cleanName = String(name).trim();
     const db = getDb();
     const ref = db.collection(COLLECTIONS.TEAMS).doc(String(teamId));
-    const snap = await ref.get();
+    const [snap, existingTeamsSnap] = await Promise.all([
+      ref.get(),
+      db.collection(COLLECTIONS.TEAMS).where('competition_id', '==', competitionId).get(),
+    ]);
     if (!snap.exists || (snap.data() as TeamDoc).competition_id !== competitionId) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
+    }
+
+    const lowerName = cleanName.toLowerCase();
+    const duplicate = existingTeamsSnap.docs.some((d) => {
+      const t = d.data() as TeamDoc;
+      return t.id !== teamId && String(t.name || '').trim().toLowerCase() === lowerName;
+    });
+    if (duplicate) {
+      return NextResponse.json(
+        {
+          error: `Another team named "${cleanName}" already exists in this competition. Team names must be unique within the same competition.`,
+        },
+        { status: 409 }
+      );
     }
 
     const now = new Date().toISOString();
@@ -215,7 +251,7 @@ export async function PUT(
 
     const tasks: Promise<unknown>[] = [
       ref.update({
-        name: String(name).trim(),
+        name: cleanName,
         reg_number: String(reg_number).trim(),
         description: description ? String(description).trim() : '',
         contact_email: contact_email ? String(contact_email).trim() : '',

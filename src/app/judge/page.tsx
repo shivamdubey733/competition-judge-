@@ -227,7 +227,15 @@ export default function JudgeDashboardPage() {
                       {/* Top Badges */}
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <StatusBadge status={comp.status} />
-                        {comp.is_finalized ? (
+                        {comp.status === 'Upcoming' ? (
+                          <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" /> Opens When Active
+                          </span>
+                        ) : comp.status === 'Completed' ? (
+                          <span className="text-xs bg-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-bold">
+                            Completed • Closed
+                          </span>
+                        ) : comp.is_finalized ? (
                           <span className="text-xs bg-slate-900 text-white px-2.5 py-0.5 rounded-full font-bold">
                             Competition Finalized
                           </span>
@@ -304,14 +312,26 @@ export default function JudgeDashboardPage() {
                           </Link>
                         ) : null}
 
-                        <Link
-                          href={`/judge/competitions/${comp.id}/evaluate`}
-                          className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs active:scale-[0.98] transition-all"
-                        >
-                          <Scale className="w-4 h-4" />
-                          <span>{isFullyEvaluated ? 'Review / Edit Drafts' : 'Evaluate Teams'}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </Link>
+                        {comp.status !== 'Active' ? (
+                          <Link
+                            href={`/judge/competitions/${comp.id}/evaluate`}
+                            className="flex items-center gap-1.5 px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold transition-all"
+                          >
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>
+                              {comp.status === 'Upcoming' ? 'View Only (Not Active)' : 'View Scores (Closed)'}
+                            </span>
+                          </Link>
+                        ) : (
+                          <Link
+                            href={`/judge/competitions/${comp.id}/evaluate`}
+                            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs active:scale-[0.98] transition-all"
+                          >
+                            <Scale className="w-4 h-4" />
+                            <span>{isFullyEvaluated ? 'View Submitted' : 'Evaluate Teams'}</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Link>
+                        )}
                       </div>
                     </div>
                   </div>

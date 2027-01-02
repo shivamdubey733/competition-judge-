@@ -82,8 +82,10 @@ export default function JudgeEvaluationPage() {
   const [isSaving, setIsSaving] = useState<number | 'all' | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
-  // Submit confirmation modal
+  // Submit confirmation modals
   const [confirmSubmitTeam, setConfirmSubmitTeam] = useState<TeamItem | null>(null);
+  const [confirmSubmitAll, setConfirmSubmitAll] = useState(false);
+  const [isSubmittingAll, setIsSubmittingAll] = useState(false);
 
   const loadEvaluations = async () => {
     try {
@@ -177,6 +179,40 @@ export default function JudgeEvaluationPage() {
   };
 
   const totalMaxMarks = criteria.reduce((sum, c) => sum + Number(c.max_marks), 0);
+  const isCompetitionActive = competition?.status === 'Active';
+  const isScoringDisabled = Boolean(competition?.is_finalized) || !isCompetitionActive;
+  const activeDraftTeams = teams.filter(
+    (t) => (t.participation_status || 'active') === 'active' && t.evaluation?.status === 'draft'
+  );
+  const activePendingTeams = teams.filter(
+    (t) => (t.participation_status || 'active') === 'active' && t.evaluation?.status === 'pending'
+  );
+
+  // Submit all saved draft evaluations permanently in one batch
+  const handleSubmitAllDrafts = async () => {
+    try {
+      setIsSubmittingAll(true);
+      setMessage(null);
+      const res = await fetch('/api/judge/evaluations/submit-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ competition_id: competitionId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to submit draft evaluations');
+
+      setConfirmSubmitAll(false);
+      setMessage({
+        text: data.message || 'All draft evaluations permanently submitted!',
+        type: 'success',
+      });
+      await loadEvaluations();
+    } catch (err: any) {
+      setMessage({ text: err.message, type: 'error' });
+    } finally {
+      setIsSubmittingAll(false);
+    }
+  };
 
   // Save draft for a specific team
   const handleSaveDraft = async (teamId: number) => {
@@ -363,7 +399,7 @@ export default function JudgeEvaluationPage() {
                   <span>{stats.pendingCount} Pending</span>
                 </div>
 
-                {stats.pendingCount > 0 && !competition.is_finalized && (
+                {stats.pendingCount > 0 && !isScoringDisabled && (
                   <button
                     onClick={handleSaveAllDrafts}
                     disabled={isSaving === 'all'}
@@ -379,6 +415,23 @@ export default function JudgeEvaluationPage() {
                 )}
               </div>
             </div>
+
+            {!isCompetitionActive && (
+              <div
+                className={`mt-5 p-3.5 rounded-xl border text-xs font-semibold flex items-start gap-2.5 ${
+                  competition.status === 'Upcoming'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-slate-100 border-slate-300 text-slate-700'
+                }`}
+              >
+                <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  {competition.status === 'Upcoming'
+                    ? 'Judging is not open yet. You can view the assigned teams below, and score entry will unlock once the administrator sets this competition status to Active.'
+                    : 'This competition is marked Completed. Scoring is permanently closed and read-only.'}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -476,7 +529,7 @@ export default function JudgeEvaluationPage() {
                     const isInactiveTeam = isAbsent || isDisqualified;
                     const isSubmitted = team.evaluation?.status === 'submitted';
                     const isDraft = team.evaluation?.status === 'draft';
-                    const isLocked = isInactiveTeam || isSubmitted || Boolean(competition?.is_finalized);
+                    const isLocked = isInactiveTeam || isSubmitted || isScoringDisabled;
                     const teamDraft = draftState[team.id] || { scores: {}, feedback: '' };
                     const liveTotal = calculateLiveTotal(team.id);
 
@@ -699,7 +752,103 @@ export default function JudgeEvaluationPage() {
               </tbody>
             </table>
           </div>
+
+          {/* Common Final Submit Bar for All Draft Evaluations */}
+          {!isScoringDisabled && activeDraftTeams.length > 0 && (
+            <div className="p-4 sm:p-5 bg-slate-900 text-white border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-extrabold">
+                  Ready to finalize? {activeDraftTeams.length} draft evaluation
+                  {activeDraftTeams.length === 1 ? '' : 's'} saved
+                </h3>
+                <p className="text-xs text-slate-300">
+                  Submit all saved draft scores permanently in one step.
+                  {activePendingTeams.length > 0 && (
+                    <span className="text-amber-300 font-semibold">
+                      {' '}
+                      ({activePendingTeams.length} team
+                      {activePendingTeams.length === 1 ? '' : 's'} still pending without a draft.)
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setConfirmSubmitAll(true)}
+                disabled={isSubmittingAll}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-all shrink-0 disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Submit All Drafts ({activeDraftTeams.length})
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* Warning Modal: Submit All Draft Evaluations Permanently */}
+        {confirmSubmitAll && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="p-6 space-y-4">
+                <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+                  <AlertCircle className="w-6 h-6" />
+                </div>
+
+                <div className="text-center space-y-1">
+                  <h3 className="text-lg font-black text-slate-900">
+                    Submit All Draft Scores Permanently?
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    All saved draft scores for{' '}
+                    <strong>
+                      {activeDraftTeams.length} team{activeDraftTeams.length === 1 ? '' : 's'}
+                    </strong>{' '}
+                    will be permanently submitted and <strong>cannot be changed further</strong> unless reopened by the administrator.
+                  </p>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 max-h-40 overflow-y-auto space-y-1.5 text-xs">
+                  {activeDraftTeams.map((t) => (
+                    <div key={t.id} className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800 truncate">{t.name}</span>
+                      <span className="font-mono font-bold text-blue-600 shrink-0">
+                        {t.evaluation.total_score} / {totalMaxMarks}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {activePendingTeams.length > 0 && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                    Note: {activePendingTeams.length} team
+                    {activePendingTeams.length === 1 ? ' has' : 's have'} no saved draft yet and will remain pending so you can score them later.
+                  </p>
+                )}
+
+                <div className="flex items-center justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    disabled={isSubmittingAll}
+                    onClick={() => setConfirmSubmitAll(false)}
+                    className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmittingAll}
+                    onClick={handleSubmitAllDrafts}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md disabled:opacity-50"
+                  >
+                    {isSubmittingAll && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Yes, Submit All Permanently
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Confirmation Modal before Submit */}
         {confirmSubmitTeam && (

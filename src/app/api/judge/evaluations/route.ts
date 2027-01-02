@@ -182,6 +182,18 @@ export async function POST(request: Request) {
     }
     const competition = compSnap.data() as CompetitionDoc;
 
+    if (competition.status !== 'Active') {
+      return NextResponse.json(
+        {
+          error:
+            competition.status === 'Upcoming'
+              ? 'Judging is not open yet. Wait until the administrator sets this competition status to Active.'
+              : 'This competition is marked Completed. Scoring is now closed.',
+        },
+        { status: 403 }
+      );
+    }
+
     if (competition.is_finalized) {
       return NextResponse.json(
         { error: 'This competition has been finalized by the administrator. Scores are locked.' },
