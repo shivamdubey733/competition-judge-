@@ -86,6 +86,7 @@ export default function CompetitionHubPage() {
     venue: '',
     status: 'Active',
     max_teams: 10,
+    max_members_per_team: 0,
     max_judges: 5,
     is_results_published: false,
     is_finalized: false,
@@ -126,6 +127,7 @@ export default function CompetitionHubPage() {
         venue: json.competition.venue,
         status: json.competition.status,
         max_teams: json.competition.max_teams,
+        max_members_per_team: Number(json.competition.max_members_per_team) || 0,
         max_judges: json.competition.max_judges,
         is_results_published: json.competition.is_results_published,
         is_finalized: json.competition.is_finalized,
@@ -640,7 +642,7 @@ export default function CompetitionHubPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Competition Status
@@ -667,6 +669,23 @@ export default function CompetitionHubPage() {
                     onChange={(e) => setOverviewForm({ ...overviewForm, max_teams: Number(e.target.value) })}
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Max Members / Team
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="50"
+                    value={overviewForm.max_members_per_team}
+                    onChange={(e) =>
+                      setOverviewForm({ ...overviewForm, max_members_per_team: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white text-slate-900"
+                  />
+                  <span className="text-[10px] text-slate-400">0 = unlimited</span>
                 </div>
 
                 <div>
@@ -1449,23 +1468,31 @@ export default function CompetitionHubPage() {
 
                 {/* Team Members List */}
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Team Members (Optional)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTeamForm({
-                          ...teamForm,
-                          members: [...teamForm.members, { name: '', role: 'Member', email: '', phone: '' }],
-                        })
-                      }
-                      className="text-xs text-blue-600 font-bold hover:underline"
-                    >
-                      + Add Member
-                    </button>
-                  </div>
+                  {(() => {
+                    const maxMembers = Number(competition.max_members_per_team) || 0;
+                    const atLimit = maxMembers > 0 && teamForm.members.length >= maxMembers;
+                    return (
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                          Team Members ({teamForm.members.length}
+                          {maxMembers > 0 ? ` / ${maxMembers}` : ''})
+                        </label>
+                        <button
+                          type="button"
+                          disabled={atLimit}
+                          onClick={() =>
+                            setTeamForm({
+                              ...teamForm,
+                              members: [...teamForm.members, { name: '', role: 'Member', email: '', phone: '' }],
+                            })
+                          }
+                          className="text-xs text-blue-600 font-bold hover:underline disabled:opacity-40 disabled:no-underline disabled:cursor-not-allowed"
+                        >
+                          {atLimit ? `Max ${maxMembers} reached` : '+ Add Member'}
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   <div className="space-y-2">
                     {teamForm.members.map((m, idx) => (

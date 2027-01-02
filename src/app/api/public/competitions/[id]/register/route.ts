@@ -79,6 +79,7 @@ export async function GET(
         venue: comp.venue,
         status: comp.status,
         max_teams: Number(comp.max_teams) || 0,
+        max_members_per_team: Number(comp.max_members_per_team) || 0,
         current_teams: currentTeams,
         is_registration_open: Boolean(comp.is_registration_open),
         ...state,
@@ -137,17 +138,11 @@ export async function POST(
       );
     }
 
-    const validMembers = rawMembers
-      .filter((m: any) => m && typeof m.name === 'string' && m.name.trim().length > 0)
-      .slice(0, 15)
-      .map((m: any, idx: number) => ({
-        name: String(m.name).trim().slice(0, 80),
-        role: m.role ? String(m.role).trim().slice(0, 40) : idx === 0 ? 'Team Lead' : 'Member',
-        email: m.email ? String(m.email).trim().toLowerCase().slice(0, 100) : '',
-        phone: m.phone ? String(m.phone).trim().slice(0, 30) : '',
-      }));
+    const nonEmptyMembers = rawMembers.filter(
+      (m: any) => m && typeof m.name === 'string' && m.name.trim().length > 0
+    );
 
-    if (validMembers.length === 0) {
+    if (nonEmptyMembers.length === 0) {
       return NextResponse.json(
         { error: 'Please add at least one team member name.' },
         { status: 400 }
@@ -172,6 +167,24 @@ export async function POST(
         { status: 403 }
       );
     }
+
+    const configuredMax = Number(comp.max_members_per_team) || 0;
+    const effectiveMaxMembers = configuredMax > 0 ? configuredMax : 15;
+    if (nonEmptyMembers.length > effectiveMaxMembers) {
+      return NextResponse.json(
+        {
+          error: `This competition allows a maximum of ${effectiveMaxMembers} member${effectiveMaxMembers === 1 ? '' : 's'} per team. You entered ${nonEmptyMembers.length}.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const validMembers = nonEmptyMembers.map((m: any, idx: number) => ({
+      name: String(m.name).trim().slice(0, 80),
+      role: m.role ? String(m.role).trim().slice(0, 40) : idx === 0 ? 'Team Lead' : 'Member',
+      email: m.email ? String(m.email).trim().toLowerCase().slice(0, 100) : '',
+      phone: m.phone ? String(m.phone).trim().slice(0, 30) : '',
+    }));
 
     // Prevent duplicate team names inside the same competition
     const lowerName = teamName.toLowerCase();

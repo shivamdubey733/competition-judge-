@@ -20,6 +20,7 @@ export const CreateCompetitionModal: React.FC<CreateCompetitionModalProps> = ({
   const [venue, setVenue] = useState('');
   const [status, setStatus] = useState<'Upcoming' | 'Active' | 'Completed'>('Active');
   const [maxTeams, setMaxTeams] = useState(10);
+  const [maxMembersPerTeam, setMaxMembersPerTeam] = useState(4);
   const [maxJudges, setMaxJudges] = useState(3);
   const [initCriteria, setInitCriteria] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -43,6 +44,7 @@ export const CreateCompetitionModal: React.FC<CreateCompetitionModalProps> = ({
           venue,
           status,
           max_teams: maxTeams,
+          max_members_per_team: maxMembersPerTeam,
           max_judges: maxJudges,
           init_default_criteria: initCriteria,
         }),
@@ -145,7 +147,7 @@ export const CreateCompetitionModal: React.FC<CreateCompetitionModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Status
@@ -171,6 +173,21 @@ export const CreateCompetitionModal: React.FC<CreateCompetitionModalProps> = ({
                 max="100"
                 value={maxTeams}
                 onChange={(e) => setMaxTeams(Number(e.target.value))}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-900 font-medium"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Members/Team *
+              </label>
+              <input
+                type="number"
+                required
+                min="1"
+                max="50"
+                value={maxMembersPerTeam}
+                onChange={(e) => setMaxMembersPerTeam(Number(e.target.value))}
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-900 font-medium"
               />
             </div>

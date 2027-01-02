@@ -20,14 +20,15 @@ async function verifyTeamOwnership(user: NonNullable<Awaited<ReturnType<typeof g
   const db = getDb();
   const compSnap = await db.collection(COLLECTIONS.COMPETITIONS).doc(String(competitionId)).get();
   if (!compSnap.exists) return { ok: false as const, status: 404, error: 'Competition not found' };
-  if (!canManageCompetition(user, compSnap.data() as CompetitionDoc)) {
+  const comp = compSnap.data() as CompetitionDoc;
+  if (!canManageCompetition(user, comp)) {
     return {
       ok: false as const,
       status: 403,
       error: 'Forbidden: You can only manage teams in your own competitions.',
     };
   }
-  return { ok: true as const };
+  return { ok: true as const, comp };
 }
 
 export async function GET(
@@ -137,6 +138,16 @@ export async function POST(
     const validMembers = Array.isArray(members)
       ? members.filter((m) => m?.name && String(m.name).trim())
       : [];
+
+    const maxMembersPerTeam = Number(check.comp.max_members_per_team) || 0;
+    if (maxMembersPerTeam > 0 && validMembers.length > maxMembersPerTeam) {
+      return NextResponse.json(
+        {
+          error: `This competition allows a maximum of ${maxMembersPerTeam} member${maxMembersPerTeam === 1 ? '' : 's'} per team. Remove extra member(s) or increase the limit in Settings.`,
+        },
+        { status: 400 }
+      );
+    }
 
     const [teamId, memberIds, logId] = await Promise.all([
       nextId(COLLECTIONS.TEAMS),
@@ -249,6 +260,16 @@ export async function PUT(
     const validMembers = Array.isArray(members)
       ? members.filter((m) => m?.name && String(m.name).trim())
       : [];
+
+    const maxMembersPerTeam = Number(check.comp.max_members_per_team) || 0;
+    if (maxMembersPerTeam > 0 && validMembers.length > maxMembersPerTeam) {
+      return NextResponse.json(
+        {
+          error: `This competition allows a maximum of ${maxMembersPerTeam} member${maxMembersPerTeam === 1 ? '' : 's'} per team. Remove extra member(s) or increase the limit in Settings.`,
+        },
+        { status: 400 }
+      );
+    }
 
     const tasks: Promise<unknown>[] = [
       ref.update({

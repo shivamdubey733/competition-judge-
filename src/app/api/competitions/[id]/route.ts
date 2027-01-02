@@ -209,6 +209,12 @@ export async function PUT(
     const max_teams = body.max_teams !== undefined ? Number(body.max_teams) : existing.max_teams;
     const max_judges =
       body.max_judges !== undefined ? Number(body.max_judges) : existing.max_judges;
+    const max_members_per_team =
+      body.max_members_per_team !== undefined
+        ? Number(body.max_members_per_team) > 0
+          ? Math.min(50, Math.max(1, Math.floor(Number(body.max_members_per_team))))
+          : 0
+        : (existing.max_members_per_team ?? 0);
     const is_results_published =
       body.is_results_published !== undefined
         ? body.is_results_published
@@ -232,6 +238,7 @@ export async function PUT(
       status,
       max_teams,
       max_judges,
+      max_members_per_team,
       is_results_published,
       is_finalized,
       is_registration_open,

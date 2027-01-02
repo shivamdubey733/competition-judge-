@@ -28,6 +28,7 @@ interface PublicCompetitionInfo {
   venue: string;
   status: string;
   max_teams: number;
+  max_members_per_team?: number;
   current_teams: number;
   is_registration_open: boolean;
   spots_left: number | null;
@@ -97,8 +98,13 @@ export default function PublicTeamRegisterPage() {
     });
   };
 
+  const maxMembers =
+    competition?.max_members_per_team && competition.max_members_per_team > 0
+      ? competition.max_members_per_team
+      : 15;
+
   const addMember = () => {
-    if (members.length >= 15) return;
+    if (members.length >= maxMembers) return;
     setMembers((prev) => [...prev, { name: '', role: 'Member', email: '', phone: '' }]);
   };
 
@@ -229,6 +235,11 @@ export default function PublicTeamRegisterPage() {
                 ? `${competition.current_teams} / ${competition.max_teams} teams registered`
                 : `${competition.current_teams} teams registered`}
             </span>
+            {competition.max_members_per_team && competition.max_members_per_team > 0 ? (
+              <span className="flex items-center gap-1.5 text-blue-300 font-semibold">
+                Max {competition.max_members_per_team} member{competition.max_members_per_team === 1 ? '' : 's'} / team
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -413,20 +424,22 @@ export default function PublicTeamRegisterPage() {
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Team Members * ({members.length})
+                    Team Members * ({members.length} / {maxMembers})
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Add every member participating on this team.
+                    {members.length >= maxMembers
+                      ? `Maximum limit of ${maxMembers} member${maxMembers === 1 ? '' : 's'} per team reached.`
+                      : `You can add up to ${maxMembers} member${maxMembers === 1 ? '' : 's'} per team.`}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={addMember}
-                  disabled={members.length >= 15}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold transition-colors disabled:opacity-50"
+                  disabled={members.length >= maxMembers}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <PlusCircle className="w-3.5 h-3.5" />
-                  Add Member
+                  {members.length >= maxMembers ? 'Limit Reached' : 'Add Member'}
                 </button>
               </div>
 

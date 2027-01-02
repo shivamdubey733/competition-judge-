@@ -111,6 +111,7 @@ export async function POST(request: Request) {
       status = 'Upcoming',
       max_teams = 10,
       max_judges = 5,
+      max_members_per_team = 4,
       init_default_criteria = true,
     } = body;
 
@@ -157,6 +158,7 @@ export async function POST(request: Request) {
       status: validStatus,
       max_teams: Number(max_teams) || 10,
       max_judges: Number(max_judges) || 5,
+      max_members_per_team: Math.min(50, Math.max(1, Math.floor(Number(max_members_per_team) || 4))),
       is_results_published: 0,
       is_finalized: 0,
       is_registration_open: 1,

@@ -40,6 +40,7 @@ export interface CompetitionDoc {
   status: 'Upcoming' | 'Active' | 'Completed';
   max_teams: number;
   max_judges: number;
+  max_members_per_team?: number;
   is_results_published: number;
   is_finalized: number;
   is_registration_open?: number;
