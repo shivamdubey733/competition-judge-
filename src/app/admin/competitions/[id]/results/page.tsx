@@ -8,7 +8,7 @@ import { AdminSidebar } from '@/components/AdminSidebar';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Podium } from '@/components/Podium';
 import { ExportButtons } from '@/components/ExportButtons';
-import { PrintDocumentHeader, PrintDocumentFooter } from '@/components/PrintHeaderFooter';
+import { PrintDocumentHeader } from '@/components/PrintHeaderFooter';
 import {
   Trophy,
   ArrowLeft,
@@ -221,7 +221,6 @@ export default function CompetitionResultsPage() {
               subtitle={`Official Results & Leaderboard (${summary.is_provisional ? 'Provisional' : 'Final'})`}
               adminName={summary.created_by_name}
               adminEmail={summary.created_by_email}
-              venue={summary.venue}
               metaLine={[
                 summary.event_date ? `Date: ${summary.event_date}` : '',
                 summary.venue ? `Venue: ${summary.venue}` : '',
@@ -602,11 +601,6 @@ export default function CompetitionResultsPage() {
                 ))}
               </div>
             </div>
-            {/* Official Print Footer (Admin Name & Email) */}
-            <PrintDocumentFooter
-              adminName={summary.created_by_name}
-              adminEmail={summary.created_by_email}
-            />
           </>
         )}
 

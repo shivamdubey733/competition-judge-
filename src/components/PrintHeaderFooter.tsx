@@ -9,13 +9,12 @@ interface PrintHeaderProps {
   metaLine?: string;
   adminName?: string;
   adminEmail?: string;
-  venue?: string;
 }
 
 /**
  * Clean formal letterhead header shown ONLY when printing via browser.
- * Left: Trophy badge + COMPETITION JUDGE / divider / Smart Evaluation System
- * Right: Competition creator admin name, email, and venue
+ * Left: Trophy badge + COMPETITION JUDGE / Smart Evaluation System
+ * Right: Admin name and email only
  */
 export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
   competitionName,
@@ -23,7 +22,6 @@ export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
   metaLine,
   adminName = 'Administrator',
   adminEmail = '',
-  venue = '',
 }) => {
   return (
     <div
@@ -35,7 +33,7 @@ export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
         className="w-full flex items-center justify-between gap-6 pb-3 mb-4"
         style={{ borderBottom: '2px solid #0f172a' }}
       >
-        {/* Left: Trophy Logo + Brand Title */}
+        {/* Left: Trophy Logo + Brand Title (no inner underline) */}
         <div className="flex items-center gap-3.5">
           <div
             className="w-14 h-14 shrink-0"
@@ -43,17 +41,16 @@ export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
           />
           <div>
             <div
-              className="font-bold text-slate-950 uppercase tracking-wider leading-tight pb-1"
+              className="font-bold text-slate-950 uppercase tracking-wider leading-tight"
               style={{
                 fontFamily: '"Times New Roman", Times, serif',
                 fontSize: '18pt',
-                borderBottom: '1px solid #334155',
               }}
             >
               COMPETITION JUDGE
             </div>
             <div
-              className="text-slate-600 pt-1 tracking-wide"
+              className="text-slate-600 mt-0.5 tracking-wide"
               style={{
                 fontFamily: '"Times New Roman", Times, serif',
                 fontSize: '10.5pt',
@@ -64,7 +61,7 @@ export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
           </div>
         </div>
 
-        {/* Right: Admin Contact Details */}
+        {/* Right: Admin Name & Email only */}
         <div
           className="text-right text-slate-800 leading-snug"
           style={{
@@ -72,9 +69,8 @@ export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
             fontSize: '10.5pt',
           }}
         >
-          <div className="font-bold text-slate-950">{adminName}</div>
+          <div className="font-bold text-slate-950">Admin: {adminName}</div>
           {adminEmail && <div className="text-blue-900">{adminEmail}</div>}
-          {venue && <div className="text-slate-600">{venue}</div>}
         </div>
       </div>
 
@@ -110,40 +106,6 @@ export const PrintDocumentHeader: React.FC<PrintHeaderProps> = ({
           </p>
         )}
       </div>
-    </div>
-  );
-};
-
-interface PrintFooterProps {
-  adminName?: string;
-  adminEmail?: string;
-}
-
-/**
- * Repeating document footer shown ONLY when printing via browser.
- * Displays the name and email of the admin who created the competition.
- */
-export const PrintDocumentFooter: React.FC<PrintFooterProps> = ({
-  adminName = 'Administrator',
-  adminEmail = '',
-}) => {
-  return (
-    <div
-      className="hidden print:flex cj-print-footer-fixed items-center justify-between text-slate-800"
-      style={{ fontFamily: '"Times New Roman", Times, serif' }}
-    >
-      <span>
-        <strong>Created by:</strong> {adminName}
-        {adminEmail ? (
-          <>
-            {' '}
-            &nbsp;|&nbsp; <strong>Email:</strong> {adminEmail}
-          </>
-        ) : null}
-      </span>
-      <span className="text-slate-600">
-        COMPETITION JUDGE &ndash; Smart Evaluation System
-      </span>
     </div>
   );
 };

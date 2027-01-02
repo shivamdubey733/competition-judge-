@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Podium } from '@/components/Podium';
 import { ExportButtons } from '@/components/ExportButtons';
-import { PrintDocumentHeader, PrintDocumentFooter } from '@/components/PrintHeaderFooter';
+import { PrintDocumentHeader } from '@/components/PrintHeaderFooter';
 
 export default function PublicCompetitionLeaderboardPage() {
   const { id } = useParams();
@@ -149,7 +149,6 @@ export default function PublicCompetitionLeaderboardPage() {
           subtitle={`Official Public Leaderboard (${leaderboard.is_provisional ? 'Provisional' : 'Certified Final'})`}
           adminName={leaderboard.created_by_name}
           adminEmail={leaderboard.created_by_email}
-          venue={leaderboard.venue}
           metaLine={[
             leaderboard.event_date ? `Date: ${leaderboard.event_date}` : '',
             leaderboard.venue ? `Venue: ${leaderboard.venue}` : '',
@@ -348,12 +347,6 @@ export default function PublicCompetitionLeaderboardPage() {
           </div>
         )}
       </main>
-
-      {/* Official Print Footer (Admin Name & Email) */}
-      <PrintDocumentFooter
-        adminName={leaderboard.created_by_name}
-        adminEmail={leaderboard.created_by_email}
-      />
 
       {/* Footer */}
       <footer className="bg-white border-t border-slate-200 py-8 px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-500 print:hidden">

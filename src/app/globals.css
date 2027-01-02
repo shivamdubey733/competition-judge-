@@ -82,11 +82,11 @@ body {
   }
 }
 
-/* Official Print Document Styling — Times New Roman + Header Banner + Admin Footer */
+/* Official Print Document Styling — Times New Roman + Letterhead Header */
 @media print {
   @page {
     size: landscape;
-    margin: 12mm 10mm 16mm 10mm;
+    margin: 12mm 10mm 12mm 10mm;
   }
 
   html,
@@ -126,18 +126,5 @@ body {
   .cj-print-doc tr {
     break-inside: avoid;
     page-break-inside: avoid;
-  }
-
-  .cj-print-footer-fixed {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: #ffffff;
-    border-top: 1px solid #0f172a;
-    padding-top: 5px;
-    font-family: "Times New Roman", Times, serif !important;
-    font-size: 9.5pt;
-    color: #1e293b;
   }
 }
