@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { BrandLoader } from '@/components/BrandLoader';
 import {
   Trophy,
   ShieldCheck,
@@ -22,6 +23,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [activeTab, setActiveTab] = useState<'admin' | 'judge'>('admin');
   const [isLoading, setIsLoading] = useState(false);
+  const [signingInMessage, setSigningInMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
@@ -73,6 +75,11 @@ export default function LoginPage() {
         return;
       }
 
+      setSigningInMessage(
+        result.user?.role === 'admin'
+          ? 'Opening Admin Dashboard...'
+          : 'Opening Judge Portal...'
+      );
       if (result.user?.role === 'admin') {
         router.push('/admin');
       } else {
@@ -98,6 +105,7 @@ export default function LoginPage() {
         setError(result.error || 'Invalid verification code.');
         return;
       }
+      setSigningInMessage('Verification successful! Opening Admin Dashboard...');
       router.push('/admin');
     } catch (err: any) {
       setError(err.message || 'Failed to verify code.');
@@ -132,6 +140,10 @@ export default function LoginPage() {
       setIsResending(false);
     }
   };
+
+  if (signingInMessage) {
+    return <BrandLoader message={signingInMessage} />;
+  }
 
   return (
     <div className="flex-1 flex items-center justify-center p-4 sm:p-6 bg-slate-50">

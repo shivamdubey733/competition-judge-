@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { Navbar } from '@/components/Navbar';
+import { RefreshLoader } from '@/components/RefreshLoader';
 
 export const metadata: Metadata = {
   title: 'COMPETITION JUDGE – Smart Evaluation System',
@@ -18,6 +19,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
         <AuthProvider>
+          <RefreshLoader />
           <div className="min-h-screen flex flex-col">
             <Navbar />
             <main className="flex-1 flex flex-col">{children}</main>

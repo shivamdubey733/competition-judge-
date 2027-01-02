@@ -24,6 +24,58 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+@keyframes cj-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(60%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes cj-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cj-pulse-soft {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+.cj-loader-sweep {
+  animation: cj-sweep 1.35s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.cj-loader-ring {
+  animation: cj-spin-slow 1.15s linear infinite;
+}
+
+.cj-loader-pulse {
+  animation: cj-pulse-soft 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cj-loader-sweep,
+  .cj-loader-ring,
+  .cj-loader-pulse {
+    animation: none;
+  }
+}
+
 @layer utilities {
   .text-balance {
     text-wrap: balance;
